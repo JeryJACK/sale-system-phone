@@ -360,6 +360,35 @@ a { color: inherit; text-decoration: none; }
 .rank-sub { font-size: 10px; color: var(--muted); margin-top: 3px; }
 .rank-amount { font-weight: 800; font-size: 14px; }
 
+/* ---------- 新版经营统计 ---------- */
+.stat-periods { margin: 4px 0 12px; }
+.stat-tabs { margin-bottom: 12px; }
+.stat-kpi-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 12px; }
+.stat-kpi { background: #fff; border-radius: 18px; padding: 14px; box-shadow: var(--shadow); }
+.stat-kpi .stat-label { font-size: 11px; color: var(--muted); }
+.stat-kpi .stat-value { font-size: 23px; font-weight: 800; margin-top: 4px; }
+.stat-kpi .stat-value small { font-size: 12px; color: var(--muted); font-weight: 600; margin-left: 3px; }
+.stat-rank-row { width: 100%; display: flex; align-items: center; gap: 11px; padding: 13px 2px; border-bottom: 1px solid #f1f3f8; text-align: left; }
+.stat-rank-row:last-child { border-bottom: 0; }
+.stat-rank-row:active { background: #f6f9ff; }
+.stat-rank-main { flex: 1; min-width: 0; }
+.stat-rank-name { display: flex; align-items: center; gap: 6px; font-weight: 800; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat-rank-name em { flex: 0 0 auto; font-style: normal; }
+.stat-rank-sub { display: block; font-size: 11px; color: var(--muted); margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat-rank-side { text-align: right; flex: 0 0 auto; min-width: 96px; }
+.stat-rank-side b { display: block; font-size: 15px; }
+.stat-rank-side span, .line-side span { font-size: 10px; font-weight: 700; }
+.neg { color: var(--red) !important; }
+.pos { color: var(--green) !important; }
+.line-row { display: flex; gap: 10px; padding: 12px 0; border-bottom: 1px solid #f1f3f8; }
+.line-row:last-child { border-bottom: 0; }
+.line-top { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); }
+.line-main { flex: 1; min-width: 0; }
+.line-name { display: block; font-weight: 700; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.line-sub { display: block; font-size: 11px; color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.line-side { text-align: right; flex: 0 0 auto; min-width: 88px; }
+.line-side b { display: block; font-size: 13px; }
+
 /* ---------- 提示 ---------- */
 .toast {
   position: fixed; left: 50%; bottom: calc(var(--tabbar-h) + 26px + var(--safe-bottom));
