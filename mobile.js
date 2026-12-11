@@ -31,7 +31,17 @@
     stats: null,
     analytics: null,
     statsPeriod: 'month',
+    statsFrom: '',
+    statsTo: '',
     statsTab: 'customer',
+    statsSegment: 'all',
+    statsCategory: '',
+    statsProfit: 'all',
+    statsIncludeReturns: true,
+    statsCompare: false,
+    statsSearch: '',
+    statsMetric: 'turnover',
+    statsDonutBy: 'category',
     purchaseDraft: null,
     purchaseNo: '',
     purchaseSupplier: '',
@@ -90,11 +100,24 @@
     if (M.statsPeriod === 'today') return { from: todayText, to: todayText };
     if (M.statsPeriod === '7') return { from: daysAgo(6), to: todayText };
     if (M.statsPeriod === '30') return { from: daysAgo(29), to: todayText };
+    if (M.statsPeriod === 'custom') {
+      const from = M.statsFrom || monthStart();
+      const to = M.statsTo || todayText;
+      return from <= to ? { from, to } : { from: to, to: from };
+    }
     return { from: monthStart(), to: todayText };
   }
   function analyticsQuery(extra) {
     const range = statPeriodRange();
-    const params = Object.assign({ date_from: range.from, date_to: range.to }, extra || {});
+    const params = Object.assign({
+      date_from: range.from,
+      date_to: range.to,
+      compare: M.statsCompare ? 'true' : 'false',
+      segment: M.statsSegment,
+      category: M.statsCategory,
+      profit_filter: M.statsProfit,
+      include_returns: M.statsIncludeReturns ? 'true' : 'false'
+    }, extra || {});
     return Object.keys(params).map((k) => encodeURIComponent(k) + '=' + encodeURIComponent(params[k])).join('&');
   }
   function clone(v) { return JSON.parse(JSON.stringify(v)); }
@@ -1358,7 +1381,7 @@
       : null;
     const shelf = shelfPartsFromDays(g ? g.shelf_life_days : 0);
     const code = g ? g.code : '';
-    const commonUnits = ['kg', '袋', '包', '瓶', '件', '盒', '箱'];
+    const commonUnits = ['kg', 'g', 'ml', 'l', '袋', '包', '瓶', '桶', '盒', '提', '个', '件', '箱'];
     openSheet(g ? '编辑商品' : '新增商品',
       '<div class="goods-form">' +
         '<div class="form-intro"><div class="form-intro-icon">' + (g ? '✎' : '＋') + '</div>' +
@@ -1370,7 +1393,7 @@
           '<label class="field-label">品名 <i>*</i></label>' +
           '<input class="input" id="goodsName" value="' + esc(g ? g.name : '') + '" placeholder="例如 金苗K1小米" autocomplete="off">' +
           '<div class="form-row">' +
-            '<div><label class="field-label">规格</label><input class="input" id="goodsSpec" value="' + esc(g ? (g.spec || '') : '') + '" placeholder="如 24kg/袋，可留空"></div>' +
+            '<div><label class="field-label">规格</label><input class="input" id="goodsSpec" value="' + esc(g ? (g.spec || '') : '') + '" placeholder="如 24kg/袋、50cm*12个"></div>' +
             '<div><label class="field-label">分类</label><input class="input" id="goodsCategory" value="' + esc(g ? (g.category || '') : '') + '" placeholder="选填"></div>' +
           '</div>' +
         '</div>' +
@@ -1751,44 +1774,123 @@
 
   /* ---------------- 统计 ---------------- */
   function statPeriodLabel(key) {
-    return ({ today: '今日', '7': '近7天', '30': '近30天', month: '本月' })[key] || '本月';
+    return ({ today: '今日', '7': '近7天', '30': '近30天', month: '本月', custom: '自定义' })[key] || '本月';
   }
   function statRangeText() {
     const range = statPeriodRange();
     return range.from + ' ~ ' + range.to;
   }
-  function statMetricCards(totals) {
-    totals = totals || {};
-    const profit = num(totals.profit);
-    const profitClass = profit < 0 ? 'stat-profit neg' : 'stat-profit';
-    return '<div class="stat-kpi-grid">' +
-      '<div class="stat-kpi"><div class="stat-label">营业额</div><div class="stat-value">￥' + money(totals.turnover) + '</div></div>' +
-      '<div class="stat-kpi"><div class="stat-label">毛利</div><div class="stat-value ' + (profit < 0 ? 'neg' : 'pos') + '">￥' + money(profit) + '</div></div>' +
-      '<div class="stat-kpi"><div class="stat-label">毛利率</div><div class="stat-value">' + pct(totals.margin) + '</div></div>' +
-      '<div class="stat-kpi"><div class="stat-label">订单数</div><div class="stat-value">' + num(totals.orders) + ' <small>单</small></div></div>' +
-      '<div class="stat-kpi"><div class="stat-label">成本</div><div class="stat-value">￥' + money(totals.cost) + '</div></div>' +
-      '<div class="stat-kpi"><div class="stat-label">客单价</div><div class="stat-value">￥' + money(totals.avg_order) + '</div></div>' +
-      '</div>';
-  }
   function statProfitText(current) {
     const profit = num(current.profit);
     return '<span class="' + (profit < 0 ? 'neg' : 'pos') + '">毛利 ￥' + money(profit) + ' · ' + pct(current.margin) + '</span>';
   }
-  async function renderStats(content) {
-    const periods = [['today', '今日'], ['7', '近7天'], ['30', '近30天'], ['month', '本月']];
-    content.innerHTML = pageHead('经营统计', statRangeText()) +
-      '<div class="segmented stat-periods">' + periods.map(([key, label]) =>
+  function statMetricValue(row, metric) {
+    const cur = row.current || {};
+    if (metric === 'profit') return num(cur.profit);
+    if (metric === 'orders') return num(cur.orders);
+    if (metric === 'qty') return num(cur.qty);
+    if (metric === 'avg_order') return num(cur.avg_order);
+    return num(cur.turnover);
+  }
+  function statMetricLabel(metric) {
+    return ({ turnover: '营业额', profit: '毛利额', orders: '订单数', qty: '销量', avg_order: '客单价' })[metric] || '营业额';
+  }
+  function deltaText(totals, key) {
+    if (!M.statsCompare) return '';
+    const gap = totals[key] || {};
+    const diff = num(gap.diff);
+    const rate = Number(gap.rate);
+    const cls = diff > 0 ? 'pos' : diff < 0 ? 'neg' : 'muted';
+    const sign = diff > 0 ? '+' : '';
+    const rateText = Number.isFinite(rate) ? ` · ${sign}${rate.toFixed(2)}%` : '';
+    return '<div class="kpi-delta ' + cls + '">' + sign + money(diff) + rateText + '</div>';
+  }
+  function statMetricCards() {
+    const overview = M.analytics || {};
+    const totals = overview.totals || {};
+    const cur = totals.current || {};
+    const cards = [
+      ['营业额', 'turnover', '￥' + money(cur.turnover), ''],
+      ['毛利', 'profit', '￥' + money(cur.profit), cur.profit < 0 ? 'neg' : 'pos'],
+      ['毛利率', 'margin', pct(cur.margin), ''],
+      ['订单数', 'orders', num(cur.orders) + ' <small>单</small>', ''],
+      ['成本', 'cost', '￥' + money(cur.cost), ''],
+      ['客单价', 'avg_order', '￥' + money(cur.avg_order), '']
+    ];
+    return '<div class="stat-kpi-grid">' + cards.map(([label, key, value, cls]) =>
+      '<div class="stat-kpi"><div class="stat-label">' + esc(label) + '</div>' +
+      '<div class="stat-value ' + cls + '">' + value + '</div>' + deltaText(totals, key) + '</div>'
+    ).join('') + '</div>';
+  }
+  const AN_COLORS = ['#2f6fed', '#0e9e9a', '#f08a24', '#dc3545', '#7c5cff', '#14a3c7', '#b9770e', '#5f8f2f', '#c2418e', '#52657f', '#0f766e', '#7f56d9'];
+  function categoriesList() {
+    return Array.from(new Set(M.allGoods.map((g) => g.category || '未分类').filter(Boolean))).sort((a, b) => a.localeCompare(b, 'zh-CN'));
+  }
+  function statFilterHtml(categories) {
+    const periodOptions = [['today', '今日'], ['7', '近7天'], ['30', '近30天'], ['month', '本月'], ['custom', '自定义']];
+    const segmentOptions = [['all', '全部客户'], ['filed', '已建档'], ['walkin', '散客']];
+    const profitOptions = [['all', '全部毛利'], ['positive', '只看盈利'], ['negative', '只看亏损']];
+    const metricOptions = M.statsTab === 'goods'
+      ? [['turnover', '营业额'], ['profit', '毛利额'], ['qty', '销量'], ['orders', '订单数']]
+      : [['turnover', '营业额'], ['profit', '毛利额'], ['orders', '订单数'], ['avg_order', '客单价']];
+    const range = statPeriodRange();
+    return '<div class="card stat-filter-card">' +
+      '<div class="stat-filter-head"><div><h2>筛选条件</h2><span>周期、客户、商品、盈亏口径</span></div><button type="button" class="stat-reset" onclick="Mobile.resetStatsFilters()">重置</button></div>' +
+      '<div class="segmented stat-periods">' + periodOptions.map(([key, label]) =>
         '<button type="button" class="' + (M.statsPeriod === key ? 'is-active' : '') + '" onclick="Mobile.setStatsPeriod(\'' + key + '\')">' + label + '</button>'
       ).join('') + '</div>' +
-      '<div id="statKpis"><div class="loading-inline">正在读取经营数据…</div></div>' +
+      '<div class="stat-custom-dates">' +
+        '<label>开始日期<input type="date" id="statFrom" value="' + esc(range.from) + '" onchange="Mobile.setStatsCustomDate()"></label>' +
+        '<label>结束日期<input type="date" id="statTo" value="' + esc(range.to) + '" onchange="Mobile.setStatsCustomDate()"></label>' +
+      '</div>' +
+      '<div class="stat-filter-row">' +
+        '<label class="stat-switch"><input type="checkbox" id="statCompare" ' + (M.statsCompare ? 'checked' : '') + ' onchange="Mobile.setStatsCompare(this.checked)"> 对比同期</label>' +
+        '<label>客户<select id="statSegment" onchange="Mobile.setStatsSegment(this.value)">' + segmentOptions.map(([v, l]) =>
+          '<option value="' + v + '"' + (M.statsSegment === v ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select></label>' +
+      '</div>' +
+      '<div class="stat-filter-row">' +
+        '<label>毛利<select id="statProfit" onchange="Mobile.setStatsProfit(this.value)">' + profitOptions.map(([v, l]) =>
+          '<option value="' + v + '"' + (M.statsProfit === v ? ' selected' : '') + '>' + esc(l) + '</option>').join('') + '</select></label>' +
+        '<label>分类<select id="statCategory" onchange="Mobile.setStatsCategory(this.value)">' +
+          '<option value="">全部分类</option>' + categories.map((c) =>
+            '<option value="' + esc(c) + '"' + (M.statsCategory === c ? ' selected' : '') + '>' + esc(c) + '</option>').join('') +
+        '</select></label>' +
+      '</div>' +
+      '<label class="stat-switch stat-include-returns"><input type="checkbox" id="statIncludeReturns" ' + (M.statsIncludeReturns ? 'checked' : '') + ' onchange="Mobile.setStatsIncludeReturns(this.checked)"> 包含退货</label>' +
+      '<div class="stat-search"><input id="statSearch" placeholder="搜索客户 / 商品名称、编码" autocomplete="off" oninput="Mobile.setStatsSearch(this.value)"></div>' +
       '<div class="segmented stat-tabs">' +
         '<button type="button" class="' + (M.statsTab === 'customer' ? 'is-active' : '') + '" onclick="Mobile.setStatsTab(\'customer\')">客户排行</button>' +
         '<button type="button" class="' + (M.statsTab === 'goods' ? 'is-active' : '') + '" onclick="Mobile.setStatsTab(\'goods\')">商品排行</button>' +
       '</div>' +
+      '<div class="segmented stat-metrics">' + metricOptions.map(([key, label]) =>
+        '<button type="button" class="' + (M.statsMetric === key ? 'is-active' : '') + '" onclick="Mobile.setStatsMetric(\'' + key + '\')">' + label + '</button>'
+      ).join('') + '</div>' +
+    '</div>';
+  }
+  async function renderStats(content) {
+    content.innerHTML = pageHead('经营统计', statRangeText()) +
+      '<div id="statFilter"></div>' +
+      '<div id="statKpis"><div class="loading-inline">正在读取经营数据…</div></div>' +
+      '<div id="statTrend"></div>' +
+      '<div id="statDonut"></div>' +
       '<div class="card" id="statRankList"><div class="loading-inline">加载中…</div></div>';
+    if (!M.allGoods.length) {
+      try { const data = await api('/goods?page=1&page_size=500'); M.allGoods = data.items || []; } catch (e) { M.allGoods = []; }
+    }
+    const categories = categoriesList();
+    renderStatFilter(categories);
+    await loadAnalytics();
+  }
+  function renderStatFilter(categories) {
+    const box = $('statFilter');
+    if (box) box.innerHTML = statFilterHtml(categories || []);
+  }
+  async function loadAnalytics() {
     try {
       M.analytics = await api('/analytics/overview?' + analyticsQuery());
       renderStatKpis();
+      renderStatTrend();
+      renderStatDonut();
       renderStatRankList();
     } catch (e) {
       $('statKpis').innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
@@ -1796,43 +1898,177 @@
     }
   }
   function renderStatKpis() {
+    const box = $('statKpis');
+    if (box) box.innerHTML = statMetricCards();
+  }
+  function renderStatTrend() {
+    const box = $('statTrend');
+    if (!box) return;
+    const trend = ((M.analytics || {}).trend || {}).current || [];
+    const metric = M.statsMetric === 'profit' ? 'profit' : M.statsMetric === 'orders' ? 'orders' : M.statsMetric === 'qty' ? 'qty' : M.statsMetric === 'avg_order' ? 'avg_order' : 'turnover';
+    const max = Math.max.apply(null, trend.map((r) => Math.abs(num(r[metric]))).concat([1]));
+    if (!trend.length) { box.innerHTML = ''; return; }
+    box.innerHTML = '<div class="card stat-trend-card"><div class="section-title"><h2>近期趋势</h2><span class="stat-trend-unit">' + esc(statMetricLabel(metric)) + '</span></div>' +
+      '<div class="stat-trend-bars">' + trend.map((r) => {
+        const v = num(r[metric]);
+        const height = Math.max(6, Math.round(Math.abs(v) / max * 100));
+        const color = v < 0 ? 'neg' : '';
+        return '<div class="trend-col"><div class="trend-bar ' + color + '" style="height:' + height + '%"><span>' + (metric === 'turnover' || metric === 'profit' || metric === 'avg_order' ? '￥' + money(v) : num(v)) + '</span></div><div class="trend-label">' + esc(r.label) + '</div></div>';
+      }).join('') + '</div></div>';
+  }
+  function renderStatDonut() {
+    const box = $('statDonut');
+    if (!box) return;
+    const rows = donutRows(M.statsDonutBy);
+    const total = rows.reduce((s, r) => s + r.turnover, 0);
+    const toggle = '<div class="segmented donut-toggle">' +
+      '<button type="button" class="' + (M.statsDonutBy === 'category' ? 'is-active' : '') + '" onclick="Mobile.setDonutBy(\'category\')">分类</button>' +
+      '<button type="button" class="' + (M.statsDonutBy === 'goods' ? 'is-active' : '') + '" onclick="Mobile.setDonutBy(\'goods\')">商品</button>' +
+    '</div>';
+    if (total <= 0) {
+      box.innerHTML = '<div class="card donut-card"><div class="section-title"><h2>消费结构</h2></div>' + toggle + '<div class="empty">暂无销售金额</div></div>';
+      return;
+    }
+    let angle = -Math.PI / 2;
+    const slices = rows.map((row, i) => {
+      const pct = row.turnover / total;
+      const start = angle;
+      const end = angle + pct * Math.PI * 2;
+      angle = end;
+      const mid = (start + end) / 2;
+      const path = donutSlicePath(100, 100, 72, start + 0.012, end - 0.012);
+      const pos = polarPoint(100, 100, 54, mid);
+      const label = pct >= 0.08 ? '<text x="' + pos.x.toFixed(1) + '" y="' + pos.y.toFixed(1) + '" class="donut-slice-text">' + (pct * 100).toFixed(0) + '%</text>' : '';
+      return '<path d="' + path + '" fill="' + AN_COLORS[i % AN_COLORS.length] + '" />' + label;
+    }).join('');
+    const legend = rows.map((row, i) => {
+      const pct = total > 0 ? row.turnover / total * 100 : 0;
+      const nameArg = escapeAttr(row.name);
+      const action = M.statsDonutBy === 'category' && row.id != null
+        ? 'Mobile.setDonutCategory(\'' + nameArg + '\')'
+        : M.statsDonutBy === 'goods' && row.id != null
+          ? 'Mobile.openGoodsAnalytics(' + num(row.id) + ',\'' + nameArg + '\')'
+          : '';
+      return '<button type="button" class="donut-legend' + (action ? '' : ' is-disabled') + '" ' + (action ? 'onclick="' + action + '"' : 'disabled') + '>' +
+        '<span class="donut-dot" style="background:' + AN_COLORS[i % AN_COLORS.length] + '"></span>' +
+        '<span class="donut-name">' + esc(row.name) + '</span>' +
+        '<span class="donut-pct">' + pct.toFixed(1) + '%</span>' +
+        '<span class="donut-amount">￥' + money(row.turnover) + '</span>' +
+      '</button>';
+    }).join('');
+    box.innerHTML = '<div class="card donut-card"><div class="section-title"><h2>消费结构</h2><span>点击分类可筛选</span></div>' + toggle +
+      '<div class="donut-wrap"><svg viewBox="0 0 200 200" role="img" aria-label="消费结构饼图">' +
+        slices +
+        '<circle cx="100" cy="100" r="44" fill="#fff" />' +
+        '<text x="100" y="96" class="donut-center-value">￥' + money(total) + '</text>' +
+        '<text x="100" y="114" class="donut-center-label">营业额</text>' +
+      '</svg></div>' +
+      '<div class="donut-legend-list">' + legend + '</div>' +
+    '</div>';
+  }
+  function donutRows(mode) {
     const overview = M.analytics || {};
-    $('statKpis').innerHTML = statMetricCards((overview.totals && overview.totals.current) || {});
+    const rows = mode === 'category' ? (overview.category_rank || []) : (overview.goods_rank || []);
+    const sorted = rows.slice().sort((a, b) => num(b.current.turnover) - num(a.current.turnover));
+    const top = sorted.slice(0, 10);
+    const others = sorted.slice(10);
+    const result = top.map((row) => ({ id: row.id, name: row.name || '未命名', turnover: num(row.current.turnover) }));
+    if (others.length) {
+      result.push({ id: null, name: '其他 ' + others.length + ' 项', turnover: others.reduce((s, r) => s + num(r.current.turnover), 0) });
+    }
+    return result.filter((r) => r.turnover > 0);
+  }
+  function polarPoint(cx, cy, r, angle) {
+    return { x: cx + r * Math.cos(angle), y: cy + r * Math.sin(angle) };
+  }
+  function donutSlicePath(cx, cy, r, start, end) {
+    const p1 = polarPoint(cx, cy, r, start);
+    const p2 = polarPoint(cx, cy, r, end);
+    const large = end - start > Math.PI ? 1 : 0;
+    return 'M' + cx + ' ' + cy + ' L' + p1.x.toFixed(2) + ' ' + p1.y.toFixed(2) + ' A' + r + ' ' + r + ' 0 ' + large + ' 1 ' + p2.x.toFixed(2) + ' ' + p2.y.toFixed(2) + ' Z';
+  }
+  function filteredRankRows() {
+    const overview = M.analytics || {};
+    const rows = M.statsTab === 'customer' ? (overview.customer_rank || []) : (overview.goods_rank || []);
+    const q = String(M.statsSearch || '').trim().toLowerCase();
+    return rows.filter((row) => {
+      if (!q) return true;
+      const hay = [row.name, row.code, row.spec, row.segment].map((x) => String(x || '').toLowerCase()).join(' ');
+      return hay.indexOf(q) >= 0;
+    }).sort((a, b) => statMetricValue(b, M.statsMetric) - statMetricValue(a, M.statsMetric));
   }
   function renderStatRankList() {
-    const overview = M.analytics || {};
     const list = $('statRankList');
+    if (!list) return;
+    const rows = filteredRankRows();
     if (M.statsTab === 'customer') {
-      const rows = overview.customer_rank || [];
       list.innerHTML = rows.length ? rows.map((row, i) => {
         const cur = row.current || {};
-        return '<button type="button" class="stat-rank-row" onclick="Mobile.openCustomerAnalytics(' + num(row.id) + ',\'' + escapeAttr(row.name) + '\')">' +
+        const profit = num(cur.profit);
+        const max = Math.max.apply(null, rows.map((r) => Math.abs(statMetricValue(r, M.statsMetric))).concat([1]));
+        const width = Math.max(8, Math.round(Math.abs(statMetricValue(row, M.statsMetric)) / max * 100));
+        return '<button type="button" class="stat-rank-row' + (profit < 0 ? ' is-loss' : '') + '" onclick="Mobile.openCustomerAnalytics(' + num(row.id) + ',\'' + escapeAttr(row.name) + '\')">' +
           '<span class="rank-no">' + (i + 1) + '</span>' +
           '<span class="stat-rank-main"><span class="stat-rank-name">' + esc(row.name) + ' <em class="pill pill-gray">' + esc(row.segment || '客户') + '</em></span>' +
-          '<span class="stat-rank-sub">' + num(cur.orders) + ' 单 · 客单价 ￥' + money(cur.avg_order) + '</span></span>' +
+          '<span class="stat-rank-sub">' + num(cur.orders) + ' 单 · 客单价 ￥' + money(cur.avg_order) + '</span>' +
+          '<span class="rank-bar"><i style="width:' + width + '%"></i></span></span>' +
           '<span class="stat-rank-side"><b>￥' + money(cur.turnover) + '</b>' + statProfitText(cur) + '</span>' +
         '</button>';
       }).join('') : '<div class="empty"><span class="empty-icon">👥</span>暂无客户排行</div>';
       return;
     }
-    const rows = overview.goods_rank || [];
     list.innerHTML = rows.length ? rows.map((row, i) => {
       const cur = row.current || {};
-      return '<button type="button" class="stat-rank-row" onclick="Mobile.openGoodsAnalytics(' + num(row.id) + ',\'' + escapeAttr(row.name) + '\')">' +
+      const profit = num(cur.profit);
+      const max = Math.max.apply(null, rows.map((r) => Math.abs(statMetricValue(r, M.statsMetric))).concat([1]));
+      const width = Math.max(8, Math.round(Math.abs(statMetricValue(row, M.statsMetric)) / max * 100));
+      return '<button type="button" class="stat-rank-row' + (profit < 0 ? ' is-loss' : '') + '" onclick="Mobile.openGoodsAnalytics(' + num(row.id) + ',\'' + escapeAttr(row.name) + '\')">' +
         '<span class="rank-no">' + (i + 1) + '</span>' +
         '<span class="stat-rank-main"><span class="stat-rank-name">' + esc(row.name) + '</span>' +
-        '<span class="stat-rank-sub">' + esc(row.code || '') + ' · ' + fmtQty(cur.qty, row) + ' · ' + num(cur.orders) + ' 单</span></span>' +
+        '<span class="stat-rank-sub">' + esc(row.code || '') + ' · ' + fmtQty(cur.qty, row) + ' · ' + num(cur.orders) + ' 单</span>' +
+        '<span class="rank-bar"><i style="width:' + width + '%"></i></span></span>' +
         '<span class="stat-rank-side"><b>￥' + money(cur.turnover) + '</b>' + statProfitText(cur) + '</span>' +
       '</button>';
     }).join('') : '<div class="empty"><span class="empty-icon">📦</span>暂无商品排行</div>';
   }
+  function resetStatsFilters() {
+    M.statsPeriod = 'month'; M.statsFrom = ''; M.statsTo = '';
+    M.statsSegment = 'all'; M.statsCategory = ''; M.statsProfit = 'all';
+    M.statsIncludeReturns = true; M.statsCompare = false; M.statsSearch = '';
+    M.statsTab = 'customer'; M.statsMetric = 'turnover'; M.statsDonutBy = 'category';
+    renderStatFilter(categoriesList());
+    loadAnalytics();
+  }
   function setStatsPeriod(key) {
     M.statsPeriod = key || 'month';
-    go('stats');
+    if (M.statsPeriod !== 'custom') { M.statsFrom = ''; M.statsTo = ''; }
+    renderStatFilter(categoriesList());
+    loadAnalytics();
+  }
+  function setStatsCustomDate() {
+    const from = $('statFrom'); const to = $('statTo');
+    M.statsFrom = from ? from.value : ''; M.statsTo = to ? to.value : '';
+    M.statsPeriod = 'custom';
+    loadAnalytics();
+  }
+  function setStatsCompare(v) { M.statsCompare = !!v; loadAnalytics(); }
+  function setStatsSegment(v) { M.statsSegment = v || 'all'; loadAnalytics(); }
+  function setStatsProfit(v) { M.statsProfit = v || 'all'; loadAnalytics(); }
+  function setStatsCategory(v) { M.statsCategory = v || ''; loadAnalytics(); }
+  function setStatsIncludeReturns(v) { M.statsIncludeReturns = !!v; loadAnalytics(); }
+  function setStatsSearch(v) { M.statsSearch = v || ''; renderStatRankList(); }
+  function setStatsMetric(metric) { M.statsMetric = metric || 'turnover'; renderStatKpis(); renderStatTrend(); renderStatRankList(); }
+  function setDonutBy(mode) { M.statsDonutBy = mode === 'goods' ? 'goods' : 'category'; renderStatDonut(); }
+  function setDonutCategory(name) {
+    M.statsCategory = name || '';
+    renderStatFilter(categoriesList());
+    loadAnalytics();
   }
   function setStatsTab(tab) {
     M.statsTab = tab === 'goods' ? 'goods' : 'customer';
-    renderStatRankList();
+    if (M.statsTab === 'goods' && M.statsMetric === 'avg_order') M.statsMetric = 'turnover';
+    renderStatFilter(categoriesList());
+    renderStatKpis(); renderStatTrend(); renderStatRankList();
   }
   function breakdownRows(rows, mode, focus) {
     focus = focus || {};
@@ -1991,7 +2227,10 @@
     startPurchase, choosePurchaseSpec, pickPurchaseName, removePurchaseItem, setPurchaseQty,
     stepPurchaseQty, setPurchasePrice, setPurchaseUnit, setPurchaseMakeDate, savePurchase, backToPurchases,
     openPurchaseDetail, voidPurchase,
-    setStatsPeriod, setStatsTab, openCustomerAnalytics, openGoodsAnalytics, openStatLines,
+    setStatsPeriod, setStatsCustomDate, setStatsCompare, setStatsSegment, setStatsProfit,
+    setStatsCategory, setStatsIncludeReturns, setStatsSearch, setStatsMetric, setStatsTab, resetStatsFilters,
+    setDonutBy, setDonutCategory,
+    openCustomerAnalytics, openGoodsAnalytics, openStatLines,
     closeSheet
   };
 

@@ -389,6 +389,52 @@ a { color: inherit; text-decoration: none; }
 .line-side { text-align: right; flex: 0 0 auto; min-width: 88px; }
 .line-side b { display: block; font-size: 13px; }
 
+/* ---------- 手机端统计增强 ---------- */
+.stat-filter-card { background: #fff; border-radius: 18px; padding: 12px; box-shadow: var(--shadow); margin-bottom: 12px; }
+.stat-filter-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.stat-filter-head h2 { font-size: 15px; margin: 0; }
+.stat-filter-head span { display: block; font-size: 10px; color: var(--muted); margin-top: 2px; }
+.stat-reset { flex: 0 0 auto; height: 32px; padding: 0 12px; border-radius: 10px; background: #f3f5fa; color: var(--blue); font-size: 12px; font-weight: 700; }
+.stat-custom-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
+.stat-filter-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 10px 0; }
+.stat-custom-dates label, .stat-filter-row label { display: flex; flex-direction: column; gap: 5px; font-size: 11px; color: var(--muted); }
+.stat-filter-card input, .stat-filter-card select { width: 100%; min-height: 38px; border: 1px solid var(--line); border-radius: 11px; padding: 0 10px; background: #f8faff; color: inherit; }
+.stat-switch { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 700; color: #263044; margin: 8px 0; }
+.stat-switch input { width: 16px; height: 16px; }
+.stat-include-returns { margin-top: 2px; }
+.stat-search input { width: 100%; height: 42px; border: 1px solid var(--line); border-radius: 13px; padding: 0 12px; background: #f8faff; }
+.stat-metrics { margin-top: 10px; }
+.kpi-delta { font-size: 10px; margin-top: 4px; font-weight: 700; }
+.kpi-delta.pos { color: var(--green); }
+.kpi-delta.neg { color: var(--red); }
+.kpi-delta.muted { color: var(--muted); }
+.stat-trend-card { background: #fff; border-radius: 18px; padding: 14px; box-shadow: var(--shadow); margin-bottom: 12px; }
+.stat-trend-bars { display: flex; align-items: flex-end; gap: 6px; height: 120px; overflow-x: auto; padding-top: 20px; }
+.trend-col { flex: 1; min-width: 28px; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; }
+.trend-bar { width: 100%; border-radius: 8px 8px 3px 3px; background: linear-gradient(180deg, #4f8dff, #1558e8); min-height: 6px; position: relative; }
+.trend-bar.neg { background: var(--red-soft); }
+.trend-bar span { position: absolute; top: -18px; left: 50%; transform: translateX(-50%); font-size: 9px; color: var(--muted); white-space: nowrap; }
+.trend-label { font-size: 9px; color: var(--muted); white-space: nowrap; }
+.rank-bar { display: block; height: 5px; background: #eef3ff; border-radius: 99px; margin-top: 7px; overflow: hidden; }
+.rank-bar i { display: block; height: 100%; background: linear-gradient(90deg, #4f8dff, #1558e8); border-radius: 99px; }
+.stat-rank-row.is-loss { background: #fff8f8; }
+.stat-trend-unit { font-size: 11px; color: var(--muted); }
+.donut-card { background: #fff; border-radius: 18px; padding: 14px; box-shadow: var(--shadow); margin-bottom: 12px; }
+.donut-toggle { margin: 8px 0 12px; }
+.donut-wrap { display: flex; justify-content: center; margin: 4px 0 12px; }
+.donut-wrap svg { width: 210px; height: 210px; max-width: 100%; }
+.donut-slice-text { fill: #fff; font-size: 10px; font-weight: 700; text-anchor: middle; dominant-baseline: middle; }
+.donut-center-value { fill: #1f2937; font-size: 17px; font-weight: 800; text-anchor: middle; }
+.donut-center-label { fill: var(--muted); font-size: 10px; text-anchor: middle; }
+.donut-legend-list { display: flex; flex-direction: column; gap: 8px; }
+.donut-legend { display: grid; grid-template-columns: 12px 1fr auto auto; align-items: center; gap: 8px; width: 100%; padding: 8px 2px; border-bottom: 1px solid #f1f3f8; text-align: left; }
+.donut-legend:last-child { border-bottom: 0; }
+.donut-legend.is-disabled { opacity: .55; }
+.donut-dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.donut-name { font-size: 12px; font-weight: 700; color: #263044; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.donut-pct { font-size: 11px; color: var(--muted); font-weight: 700; min-width: 48px; text-align: right; }
+.donut-amount { font-size: 12px; color: #263044; font-weight: 800; min-width: 76px; text-align: right; }
+
 /* ---------- 提示 ---------- */
 .toast {
   position: fixed; left: 50%; bottom: calc(var(--tabbar-h) + 26px + var(--safe-bottom));
