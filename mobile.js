@@ -77,6 +77,8 @@
     return Number.isFinite(n) ? n : 0;
   }
   function round4(v) { return Math.round(num(v) * 10000) / 10000; }
+  function isPriceBlank(v) { return v === '' || v == null || String(v).trim() === ''; }
+  function isValidPrice(v) { return !isPriceBlank(v) && Number.isFinite(Number(v)) && Number(v) >= 0; }
   function pct(v) { return (num(v)).toFixed(2) + '%'; }
   function fmtQty(value, row) {
     const raw = num(value);
@@ -666,18 +668,19 @@
     const entry = M.priceMap[Number(item.goods_id || item.id)];
     if (entry) {
       const up = entry.unit_prices && entry.unit_prices[unitName];
-      if (up && up.price !== null && up.price !== undefined) return Number(up.price);
-      if (unitName === (item.base_unit || '') && entry.price !== null && entry.price !== undefined) return Number(entry.price);
-      if (entry.price !== null && entry.price !== undefined) {
+      if (up && up.price !== null && up.price !== undefined && Number(up.price) > 0) return Number(up.price);
+      if (unitName === (item.base_unit || '') && entry.price !== null && entry.price !== undefined && Number(entry.price) > 0) return Number(entry.price);
+      if (entry.price !== null && entry.price !== undefined && Number(entry.price) > 0) {
         const u = (item.units || []).find((x) => x.unit === unitName);
         return round4(Number(entry.price) * Number((u && u.factor) || 1));
       }
     }
     const u = (item.units || []).find((x) => x.unit === unitName);
-    if (u && u.price !== null && u.price !== undefined) return Number(u.price);
+    if (u && u.price !== null && u.price !== undefined && Number(u.price) > 0) return Number(u.price);
     const base = (item.units || []).find((x) => x.is_base);
     const basePrice = base && base.price !== null && base.price !== undefined ? Number(base.price) : Number(item.default_price);
-    return round4((basePrice || 0) * Number((u && u.factor) || 1));
+    if (!(basePrice > 0)) return '';
+    return round4(basePrice * Number((u && u.factor) || 1));
   }
   function addGoodsToCart(item) {
     const units = item.units || [];
@@ -746,9 +749,9 @@
             '<input class="qty-input" type="number" inputmode="decimal" step="0.01" value="' + esc(r.qty) + '" oninput="Mobile.setQty(' + i + ',this.value,true)" onchange="Mobile.commitQty(' + i + ',this.value)">' +
             '<button class="qty-btn" type="button" onclick="Mobile.stepQty(' + i + ',1)">＋</button></div></label>' +
           '<label class="cart-field price-field"><span>单价 / ' + esc(r.unit) + '</span>' +
-            '<input class="price-input" type="number" inputmode="decimal" step="0.01" value="' + esc(r.price) + '" oninput="Mobile.setPrice(' + i + ',this.value,true)" onchange="Mobile.commitPrice(' + i + ',this.value)"></label>' +
+            '<input class="price-input' + (isPriceBlank(r.price) ? ' is-empty' : '') + '" type="number" inputmode="decimal" step="0.01" value="' + esc(r.price) + '" placeholder="必填" oninput="Mobile.setPrice(' + i + ',this.value,true)" onchange="Mobile.commitPrice(' + i + ',this.value)"></label>' +
         '</div>' +
-        '<div class="cart-bottom"><span class="cart-calc">' + esc(r.qty) + ' ' + esc(r.unit) + ' × ￥' + money(r.price) + '</span>' +
+        '<div class="cart-bottom"><span class="cart-calc">' + esc(r.qty) + ' ' + esc(r.unit) + ' × ' + (isPriceBlank(r.price) ? '未填单价' : '￥' + money(r.price)) + '</span>' +
           '<span class="cart-amount">￥' + money(r.amount) + '</span></div>' +
         '<button class="cart-exp-toggle' + (r.expOpen ? ' is-open' : '') + '" type="button" onclick="Mobile.toggleCartExp(' + i + ')">' +
           '<span class="exp-label">效期</span><b>' + (expSummary || '未设置') + '</b><i>' + (r.expOpen ? '收起' : '设置') + '</i>' +
@@ -811,16 +814,16 @@
   function setPrice(index, value, live) {
     const row = M.cart[index];
     if (!row) return;
-    row.price = Math.max(0, round4(value));
-    row.amount = round4(num(row.qty) * row.price);
+    row.price = isPriceBlank(value) ? '' : Math.max(0, round4(value));
+    row.amount = round4(num(row.qty) * num(row.price));
     if (live) updateRowNumbers(index);
     else updateCart();
   }
   function commitPrice(index, value) {
     const row = M.cart[index];
     if (!row) return;
-    row.price = Math.max(0, round4(value));
-    row.amount = round4(num(row.qty) * row.price);
+    row.price = isPriceBlank(value) ? '' : Math.max(0, round4(value));
+    row.amount = round4(num(row.qty) * num(row.price));
     const card = document.querySelector('.cart-card[data-index="' + index + '"]');
     const input = card && card.querySelector('.price-input');
     if (input) input.value = row.price;
@@ -835,7 +838,7 @@
       const amount = card.querySelector('.cart-amount');
       const qtyInput = card.querySelector('.qty-input');
       const priceInput = card.querySelector('.price-input');
-      if (calc) calc.textContent = row.qty + ' ' + row.unit + ' × ￥' + money(row.price);
+      if (calc) calc.textContent = row.qty + ' ' + row.unit + ' × ' + (isPriceBlank(row.price) ? '未填单价' : '￥' + money(row.price));
       if (amount) amount.textContent = '￥' + money(row.amount);
       if (qtyInput && document.activeElement !== qtyInput) qtyInput.value = row.qty;
       if (priceInput && document.activeElement !== priceInput) priceInput.value = row.price;
@@ -899,7 +902,18 @@
   }
   async function saveSale() {
     if (!M.cart.length) return toast('请先添加商品', 'err');
-    const valid = M.cart.filter((r) => r.code && num(r.qty) > 0 && num(r.price) >= 0);
+    const invalid = M.cart.filter((r) => !r.code || !(num(r.qty) > 0) || !isValidPrice(r.price));
+    if (invalid.length) {
+      const blankPrice = invalid.filter((r) => isPriceBlank(r.price)).length;
+      const noQty = invalid.filter((r) => !(num(r.qty) > 0)).length;
+      const noGoods = invalid.filter((r) => !r.code).length;
+      const parts = [];
+      if (noGoods) parts.push(noGoods + ' 项未选定商品');
+      if (noQty) parts.push(noQty + ' 项数量为空或为 0');
+      if (blankPrice) parts.push(blankPrice + ' 项单价为空');
+      return toast('无法保存：' + parts.join('，') + '。单价填 0 表示赠品/免单，可以正常开单；留空不行。', 'err');
+    }
+    const valid = M.cart.filter((r) => r.code && num(r.qty) > 0 && isValidPrice(r.price));
     if (!valid.length) return toast('至少需要一行有效商品', 'err');
     const btn = $('saveSaleBtn');
     if (btn) { btn.disabled = true; btn.textContent = '保存中…'; }
@@ -1749,6 +1763,11 @@
   async function savePurchase() {
     const d = M.purchaseDraft;
     if (!d || !d.items.length) return toast('请先添加进货商品', 'err');
+    const bad = d.items.filter((r) => !(num(r.qty) > 0) || !isValidPrice(r.price));
+    if (bad.length) {
+      const blank = bad.filter((r) => isPriceBlank(r.price)).length;
+      return toast('无法保存：' + bad.length + ' 项数量或单价不完整' + (blank ? '（' + blank + ' 项单价为空）' : '') + '。单价填 0 可以保存，留空不行。', 'err');
+    }
     try {
       setLoading(true);
       const result = await api('/purchases', {
