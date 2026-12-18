@@ -1813,10 +1813,15 @@
   }
   function addPurchaseItem(item) {
     const unit = item.default_purchase_unit || item.base_unit || item.unit;
-    M.purchaseDraft.items.push(newPurchaseItem(item, unit));
+    const row = newPurchaseItem(item, unit);
+    row.open = true;
+    M.purchaseDraft.items.forEach((r) => { r.open = false; });
+    M.purchaseDraft.items.push(row);
     $('purchaseSearch').value = '';
     $('purchaseSearchResults').innerHTML = '';
     updatePurchaseDraft();
+    const idx = M.purchaseDraft.items.indexOf(row);
+    if (idx >= 0) scrollToCartRow(idx, !(num(row.price) > 0));
     toast('已添加 ' + item.name, 'ok');
   }
   function purchaseTotal() { return M.purchaseDraft ? M.purchaseDraft.items.reduce((s, r) => s + num(r.qty) * num(r.price), 0) : 0; }
@@ -1824,10 +1829,33 @@
     const wrap = $('purchaseCartWrap');
     if (!wrap || !M.purchaseDraft) return;
     const items = M.purchaseDraft.items;
-    wrap.innerHTML = items.length ? '<div class="cart-list">' + items.map((r, i) => (
-      '<div class="cart-card"><div class="cart-top"><div class="cart-main"><div class="cart-name">' + esc(r.name) + '</div>' +
-        '<div class="cart-spec">' + (displaySpec(r) ? esc(displaySpec(r)) + ' · ' : '') + esc(r.code) + '</div></div>' +
-        '<button class="cart-del" type="button" onclick="Mobile.removePurchaseItem(' + i + ')">×</button></div>' +
+    wrap.innerHTML = items.length ? '<div class="cart-list cart-list--sale cart-list--purchase">' + items.map((r, i) => {
+      const hasExp = !!r.makeDate || !!r.expDate;
+      const open = !!r.open;
+      const blankPrice = isPriceBlank(r.price);
+      const amount = num(r.qty) * num(r.price);
+      return '<div class="cart-card' + (open ? ' is-open' : '') + (blankPrice ? ' is-no-price' : '') + '" data-index="' + i + '">' +
+        '<div class="cart-head">' +
+          '<button class="cart-line" type="button" onclick="Mobile.togglePurchaseRow(' + i + ')">' +
+            '<span class="cart-name">' + esc(r.name) + '</span>' +
+            (hasExp ? '<i class="exp-dot"></i>' : '') +
+            '<span class="cart-qty-badge">' + esc(r.qty) + esc(r.unit) + '</span>' +
+            '<span class="cart-price-badge' + (blankPrice ? ' is-empty' : '') + '">' + (blankPrice ? '未填进价' : '￥' + money(r.price)) + '</span>' +
+            '<span class="cart-amount">￥' + money(amount) + '</span>' +
+            '<span class="cart-caret">›</span>' +
+          '</button>' +
+          '<button class="cart-del" type="button" aria-label="删除" onclick="Mobile.removePurchaseItem(' + i + ')">×</button>' +
+        '</div>' +
+        (open ? '<button class="cart-sub" type="button" onclick="Mobile.openPurchaseRowSpec(' + i + ')">' +
+          '<span class="sub-label">规格</span><b>' + esc(displaySpec(r) || '无规格') + '</b>' +
+          '<span class="sub-code">' + esc(r.code) + '</span><i>更换</i></button>' : '') +
+        (open ? '<div class="cart-exp-line' + (hasExp ? '' : ' is-empty') + '">' +
+          '<span class="exp-k">效期</span>' +
+          (r.makeDate ? '<span>生产 ' + esc(r.makeDate) + '</span>' : '') +
+          (r.expDate ? '<span>到期 ' + esc(r.expDate) + '</span>' : '') +
+          (!hasExp ? '<span class="exp-none">未填写，下方选生产日期自动推算</span>' : '') +
+          (Number(r.shelfLifeDays) > 0 ? '<i>保质 ' + Number(r.shelfLifeDays) + ' 天</i>' : '') +
+        '</div>' : '') +
         '<div class="cart-controls">' +
           '<select class="unit-select" onchange="Mobile.setPurchaseUnit(' + i + ',this.value)">' +
             (r.units.length ? r.units.map((u) => '<option value="' + esc(u.unit) + '"' + (u.unit === r.unit ? ' selected' : '') + '>' + esc(u.unit) + '</option>').join('') : '<option>' + esc(r.unit) + '</option>') +
@@ -1835,25 +1863,73 @@
           '<div class="qty-box"><button class="qty-btn" type="button" onclick="Mobile.stepPurchaseQty(' + i + ',-1)">−</button>' +
             '<input class="qty-input" type="number" inputmode="decimal" step="0.01" value="' + esc(r.qty) + '" onchange="Mobile.setPurchaseQty(' + i + ',this.value)">' +
             '<button class="qty-btn" type="button" onclick="Mobile.stepPurchaseQty(' + i + ',1)">＋</button></div>' +
-          '<div class="price-box"><div class="price-label">进价 / ' + esc(r.unit) + '</div>' +
-            '<input class="price-input" type="number" inputmode="decimal" step="0.01" value="' + esc(r.price) + '" onchange="Mobile.setPurchasePrice(' + i + ',this.value)"></div></div>' +
-        '<div class="cart-exp">' +
+          '<label class="price-wrap' + (blankPrice ? ' is-empty' : '') + '"><i>￥</i>' +
+            '<input class="price-input' + (blankPrice ? ' is-empty' : '') + '" type="number" inputmode="decimal" step="0.01" value="' + esc(r.price) + '" placeholder="进价" onchange="Mobile.setPurchasePrice(' + i + ',this.value)"></label>' +
+        '</div>' +
+        (open ? '<div class="cart-exp">' +
           '<label class="exp-field"><span>生产日期</span><input type="date" value="' + esc(r.makeDate || '') + '" onchange="Mobile.setPurchaseMakeDate(' + i + ',this.value)"></label>' +
           '<label class="exp-field"><span>保质期至（自动）</span><input type="date" value="' + esc(r.expDate || '') + '" readonly></label>' +
-        '</div>' +
-        '<div class="cart-bottom"><span>' + esc(r.qty) + ' ' + esc(r.unit) + ' × ￥' + money(r.price) + '</span>' +
-          '<span class="cart-amount">￥' + money(num(r.qty) * num(r.price)) + '</span></div>' +
-      '</div>'
-    )).join('') + '</div>' : '<div class="cart-empty"><div class="cart-empty-icon"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></div><div class="txt">还没有进货商品<br><span>在上方搜索商品并选择规格</span></div></div>';
+        '</div>' : '') +
+      '</div>';
+    }).join('') + '</div>' : '<div class="cart-empty"><div class="cart-empty-icon"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></div><div class="txt">还没有进货商品<br><span>在上方搜索商品并选择规格</span></div></div>';
     const total = $('purchaseDockTotal');
     const count = $('purchaseDockCount');
     if (total) total.textContent = money(purchaseTotal());
     if (count) count.textContent = items.length + ' 项';
   }
+  function togglePurchaseRow(i) {
+    const r = M.purchaseDraft && M.purchaseDraft.items[i];
+    if (!r) return;
+    r.open = !r.open;
+    updatePurchaseDraft();
+    if (r.open) scrollToCartRow(i, false);
+  }
+  async function openPurchaseRowSpec(i) {
+    const r = M.purchaseDraft && M.purchaseDraft.items[i];
+    if (!r) return;
+    openSheet('选择规格', '<div class="sheet-sub">' + esc(r.name) + ' · 读取规格…</div>');
+    try {
+      const data = await api('/goods/specs?name=' + encodeURIComponent(r.name));
+      const items = data.items || [];
+      if (!items.length) { closeSheet(); return toast('该商品没有可用规格', 'err'); }
+      window.__purchaseRowSpecs = { index: i, items: items };
+      openSheet('选择规格', '<div class="sheet-sub">' + esc(r.name) + ' 共 ' + items.length + ' 个规格</div><div class="sheet-list">' +
+        items.map((it, k) => (
+          '<button class="sheet-item' + (Number(it.goods_id || it.id) === Number(r.goods_id) ? ' is-current' : '') + '" onclick="Mobile.changePurchaseRowSpec(' + i + ',' + k + ')">' +
+            '<div class="main"><div class="title">' + esc(it.spec || '无规格') + '</div>' +
+              '<div class="sub">' + esc(it.code) + ' · ' + esc(it.default_purchase_unit || it.base_unit || '') + '</div></div>' +
+            '<div class="side"><b>￥' + money(Number(((it.units || []).find((u) => u.unit === (it.default_purchase_unit || it.base_unit)) || {}).purchase_price || 0)) + '</b></div>' +
+          '</button>'
+        )).join('') + '</div>');
+    } catch (e) { closeSheet(); toast(e.message, 'err'); }
+  }
+  function changePurchaseRowSpec(i, k) {
+    const pack = window.__purchaseRowSpecs || {};
+    const item = (pack.items || [])[k];
+    const r = M.purchaseDraft && M.purchaseDraft.items[i];
+    closeSheet();
+    if (!item || !r) return;
+    const unit = item.default_purchase_unit || item.base_unit || r.unit;
+    const fresh = newPurchaseItem(item, unit);
+    r.goods_id = fresh.goods_id;
+    r.code = fresh.code;
+    r.name = fresh.name;
+    r.spec = fresh.spec;
+    r.baseUnit = fresh.baseUnit;
+    r.units = fresh.units;
+    r.unit = fresh.unit;
+    r.price = fresh.price;
+    r.shelfLifeDays = fresh.shelfLifeDays;
+    r.makeDate = '';
+    r.expDate = '';
+    r.open = true;
+    updatePurchaseDraft();
+    toast('已换成 ' + (item.spec || item.code || '新规格'), 'ok');
+  }
   function removePurchaseItem(i) { M.purchaseDraft.items.splice(i, 1); updatePurchaseDraft(); }
   function setPurchaseQty(i, v) { M.purchaseDraft.items[i].qty = Math.max(0, round4(v)); updatePurchaseDraft(); }
   function stepPurchaseQty(i, d) { const r = M.purchaseDraft.items[i]; r.qty = Math.max(0, round4(num(r.qty) + d)); updatePurchaseDraft(); }
-  function setPurchasePrice(i, v) { M.purchaseDraft.items[i].price = Math.max(0, round4(v)); updatePurchaseDraft(); }
+  function setPurchasePrice(i, v) { const r = M.purchaseDraft.items[i]; r.price = isPriceBlank(v) ? '' : Math.max(0, round4(v)); updatePurchaseDraft(); }
   function setPurchaseUnit(i, unit) {
     const r = M.purchaseDraft.items[i];
     const oldFactor = Number(((r.units || []).find((u) => u.unit === r.unit) || {}).factor || 1);
@@ -2352,6 +2428,7 @@
     clearSale, saveSale, backToOrders,
     openOrderDetail, editOrder, voidOrder,
     startPurchase, choosePurchaseSpec, pickPurchaseName, removePurchaseItem, setPurchaseQty,
+    togglePurchaseRow, openPurchaseRowSpec, changePurchaseRowSpec,
     stepPurchaseQty, setPurchasePrice, setPurchaseUnit, setPurchaseMakeDate, savePurchase, backToPurchases,
     openPurchaseDetail, voidPurchase,
     setStatsPeriod, setStatsCustomDate, setStatsCompare, setStatsSegment, setStatsProfit,

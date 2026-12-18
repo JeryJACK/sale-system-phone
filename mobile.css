@@ -1222,3 +1222,9 @@ body.keyboard-open .login-card { margin: 0 auto; }
 .cart-list--sale .cart-exp-line.is-empty .exp-k { background: #f2f5fb; color: #9aa5b8; }
 .cart-list--sale .cart-exp-line .exp-none { color: #9aa5b8; }
 .cart-list--sale .cart-exp-line i { margin-left: auto; font-style: normal; font-size: 9.5px; color: #8d9ab0; }
+
+/* v3.4 进货页沿用开单的折叠行：三列（单位 / 数量 / 进价），效期在展开区里填 */
+.cart-list--purchase .cart-controls { grid-template-columns: 54px 92px minmax(70px, 1fr); }
+.cart-list--purchase .cart-exp { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; padding-top: 0; }
+.cart-list--purchase .cart-exp .exp-field span { font-size: 9px; }
+.cart-list--purchase .cart-exp .exp-field input { height: 30px; font-size: 12px; }
