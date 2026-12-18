@@ -574,6 +574,7 @@
         '<button class="search-add" type="button" onclick="Mobile.runSaleSearch()">搜索</button>' +
       '</div>' +
       '<div id="saleSearchResults"></div>' +
+      (M.cart.length ? '<div class="cart-tip">点一行展开，改数量 / 单价 / 效期</div>' : '') +
       '<div id="cartWrap">' + renderCart() + '</div>' +
       '<div class="bill-note-card"><label class="meta-label">单据备注</label>' +
         '<textarea id="saleRemark" rows="2" placeholder="选填，例如：送货时间、赊账说明">' + esc(M.saleRemark) + '</textarea></div>' +
@@ -707,15 +708,85 @@
         shelfLifeDays: Number(item.shelf_life_days || 0),
         makeDate: '',
         expDate: '',
-        expireManual: false
+        expireManual: false,
+        open: true
       };
+      M.cart.forEach((r) => { if (r !== row) r.open = false; });
       M.cart.push(row);
       loadDateMemoForRow(row);
     }
     if ($('saleSearch')) $('saleSearch').value = '';
     if ($('saleSearchResults')) $('saleSearchResults').innerHTML = '';
     updateCart();
+    const idx = M.cart.indexOf(row);
+    if (idx >= 0) scrollToCartRow(idx, isPriceBlank(row.price));
     toast('已添加 ' + (item.name || '') + ' · ' + unit, 'ok');
+  }
+  // 添加/新建商品后把对应卡片滚到可视区；单价为空时直接把焦点放到单价框，省掉手动下滑
+  function scrollToCartRow(index, focusPrice) {
+    const card = document.querySelector('.cart-card[data-index="' + index + '"]');
+    if (!card) return;
+    const run = () => {
+      try { card.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' }); } catch (e) { card.scrollIntoView(); }
+      if (focusPrice) {
+        setTimeout(() => {
+          const input = card.querySelector('.price-input');
+          if (!input || document.activeElement === input) return;
+          try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); }
+        }, 300);
+      }
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+    else run();
+  }
+  // 开单行内换规格：列出同品名的其它规格，选中即替换当前行（保留数量）
+  async function openRowSpecPicker(index) {
+    const row = M.cart[index];
+    if (!row) return;
+    openSheet('选择规格', '<div class="sheet-sub">' + esc(row.name) + ' · 读取规格…</div>');
+    try {
+      const data = await api('/goods/specs?name=' + encodeURIComponent(row.name) + (M.customer ? '&customer_id=' + encodeURIComponent(M.customer.id) : ''));
+      const items = data.items || [];
+      if (!items.length) { closeSheet(); return toast('该商品没有可用规格', 'err'); }
+      window.__rowSpecs = { index: index, items: items };
+      openSheet('选择规格', '<div class="sheet-sub">' + esc(row.name) + ' 共 ' + items.length + ' 个规格</div><div class="sheet-list">' +
+        items.map((it, i) => (
+          '<button class="sheet-item' + (Number(it.goods_id || it.id) === Number(row.goods_id) ? ' is-current' : '') + '" onclick="Mobile.changeRowSpec(' + index + ',' + i + ')">' +
+            '<div class="main"><div class="title">' + esc(it.spec || '无规格') + '</div>' +
+              '<div class="sub">' + esc(it.code) + ' · ' + esc(it.default_sale_unit || it.base_unit || '') + '</div></div>' +
+            '<div class="side"><b>￥' + money(priceForGoods(it, it.default_sale_unit || it.base_unit || '件')) + '</b></div>' +
+          '</button>'
+        )).join('') + '</div>');
+    } catch (e) { closeSheet(); toast(e.message, 'err'); }
+  }
+  function changeRowSpec(index, specIndex) {
+    const pack = window.__rowSpecs || {};
+    const item = (pack.items || [])[specIndex];
+    const row = M.cart[index];
+    closeSheet();
+    if (!item || !row) return;
+    const units = item.units || [];
+    const unit = item.default_sale_unit || item.base_unit || row.unit || (units[0] && units[0].unit) || '件';
+    row.goods_id = Number(item.goods_id || item.id);
+    row.code = item.code || '';
+    row.name = item.name || row.name;
+    row.spec = item.spec || '';
+    row.baseUnit = item.base_unit || '';
+    row.units = clone(units);
+    row.unit = unit;
+    row.factor = Number((units.find((u) => u.unit === unit) || {}).factor || 1);
+    row.shelfLifeDays = Number(item.shelf_life_days || 0);
+    row.price = priceForGoods(item, unit);
+    row.amount = round4(num(row.qty) * num(row.price));
+    row.makeDate = '';
+    row.expDate = '';
+    row.expireManual = false;
+    row.expOpen = false;
+    row.open = true;
+    updateCart();
+    scrollToCartRow(index, isPriceBlank(row.price));
+    loadDateMemoForRow(row);
+    toast('已换成 ' + (item.spec || item.code || '新规格'), 'ok');
   }
   async function loadDateMemoForRow(row) {
     if (!row || !row.goods_id) return;
@@ -734,34 +805,62 @@
       return '<div class="cart-empty"><div class="cart-empty-icon"><svg viewBox="0 0 24 24"><path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.8a2 2 0 0 0 2-1.5L19 8H6"/><circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/></svg></div>' +
         '<div class="txt">还没有添加商品<br><span>在上方搜索品名、编码或规格</span></div></div>';
     }
-    return '<div class="cart-list">' + M.cart.map((r, i) => {
+    return '<div class="cart-list cart-list--sale">' + M.cart.map((r, i) => {
       const hasExp = Number(r.shelfLifeDays) > 0 || r.makeDate || r.expDate;
       const expSummary = (r.makeDate ? '产 ' + r.makeDate : '') + (r.expDate ? (r.makeDate ? ' · ' : '') + '至 ' + r.expDate : '');
-      return '<div class="cart-card" data-index="' + i + '">' +
-        '<div class="cart-top"><div class="cart-main"><div class="cart-name">' + esc(r.name) + '</div>' +
-          '<div class="cart-spec">' + (displaySpec(r) ? esc(displaySpec(r)) + ' · ' : '') + esc(r.code) +
-            (hasExp ? ' · <span class="shelf-tag">保质 ' + Number(r.shelfLifeDays) + ' 天</span>' : '') + '</div></div>' +
-          '<button class="cart-del" type="button" aria-label="删除" onclick="Mobile.removeCart(' + i + ')">×</button></div>' +
+      const specText = [displaySpec(r), r.code].filter(Boolean).join(' · ');
+      const blankPrice = isPriceBlank(r.price);
+      const open = !!r.open;
+      return '<div class="cart-card' + (open ? ' is-open' : '') + (r.expOpen ? ' is-exp-open' : '') + (blankPrice ? ' is-no-price' : '') + '" data-index="' + i + '">' +
+        '<div class="cart-head">' +
+          '<button class="cart-line" type="button" onclick="Mobile.toggleCartRow(' + i + ')">' +
+            '<span class="cart-name">' + esc(r.name) + '</span>' +
+            (hasExp ? '<i class="exp-dot" title="' + esc(expSummary) + '"></i>' : '') +
+            '<span class="cart-qty-badge">' + esc(r.qty) + esc(r.unit) + '</span>' +
+            '<span class="cart-price-badge' + (blankPrice ? ' is-empty' : '') + '">' + (blankPrice ? '未填单价' : '￥' + money(r.price)) + '</span>' +
+            '<span class="cart-amount">￥' + money(r.amount) + '</span>' +
+            '<span class="cart-caret">›</span>' +
+          '</button>' +
+          '<button class="cart-del" type="button" aria-label="删除" onclick="Mobile.removeCart(' + i + ')">×</button>' +
+        '</div>' +
+        (open ? '<button class="cart-sub" type="button" onclick="Mobile.openRowSpecPicker(' + i + ')">' +
+          '<span class="sub-label">规格</span>' +
+          '<b>' + esc(displaySpec(r) || '无规格') + '</b>' +
+          '<span class="sub-code">' + esc(r.code) + '</span>' +
+          '<i>更换</i></button>' : '') +
+        (open ? '<div class="cart-exp-line' + (hasExp ? '' : ' is-empty') + '">' +
+          '<span class="exp-k">效期</span>' +
+          (r.makeDate ? '<span>生产 ' + esc(r.makeDate) + '</span>' : '') +
+          (r.expDate ? '<span>到期 ' + esc(r.expDate) + '</span>' : '') +
+          (!r.makeDate && !r.expDate ? '<span class="exp-none">未设置，点下方「效期」按钮填写</span>' : '') +
+          (Number(r.shelfLifeDays) > 0 ? '<i>保质 ' + Number(r.shelfLifeDays) + ' 天</i>' : '') +
+        '</div>' : '') +
         '<div class="cart-controls">' +
-          '<label class="cart-field unit-field"><span>单位</span>' + unitSelect(r, i) + '</label>' +
-          '<label class="cart-field qty-field"><span>数量</span><div class="qty-box">' +
+          unitSelect(r, i) +
+          '<div class="qty-box">' +
             '<button class="qty-btn" type="button" onclick="Mobile.stepQty(' + i + ',-1)">−</button>' +
             '<input class="qty-input" type="number" inputmode="decimal" step="0.01" value="' + esc(r.qty) + '" oninput="Mobile.setQty(' + i + ',this.value,true)" onchange="Mobile.commitQty(' + i + ',this.value)">' +
-            '<button class="qty-btn" type="button" onclick="Mobile.stepQty(' + i + ',1)">＋</button></div></label>' +
-          '<label class="cart-field price-field"><span>单价 / ' + esc(r.unit) + '</span>' +
-            '<input class="price-input' + (isPriceBlank(r.price) ? ' is-empty' : '') + '" type="number" inputmode="decimal" step="0.01" value="' + esc(r.price) + '" placeholder="必填" oninput="Mobile.setPrice(' + i + ',this.value,true)" onchange="Mobile.commitPrice(' + i + ',this.value)"></label>' +
+            '<button class="qty-btn" type="button" onclick="Mobile.stepQty(' + i + ',1)">＋</button>' +
+          '</div>' +
+          '<label class="price-wrap' + (blankPrice ? ' is-empty' : '') + '"><i>￥</i>' +
+            '<input class="price-input' + (blankPrice ? ' is-empty' : '') + '" type="number" inputmode="decimal" step="0.01" value="' + esc(r.price) + '" placeholder="必填" oninput="Mobile.setPrice(' + i + ',this.value,true)" onchange="Mobile.commitPrice(' + i + ',this.value)"></label>' +
+          '<button class="cart-exp-chip' + (hasExp ? ' is-set' : '') + (r.expOpen ? ' is-open' : '') + '" type="button" onclick="Mobile.toggleCartExp(' + i + ')" title="' + esc(expSummary || '设置效期') + '">效期</button>' +
+          '<span class="cart-calc" hidden>' + esc(r.qty) + ' ' + esc(r.unit) + ' × ' + (blankPrice ? '未填单价' : '￥' + money(r.price)) + '</span>' +
         '</div>' +
-        '<div class="cart-bottom"><span class="cart-calc">' + esc(r.qty) + ' ' + esc(r.unit) + ' × ' + (isPriceBlank(r.price) ? '未填单价' : '￥' + money(r.price)) + '</span>' +
-          '<span class="cart-amount">￥' + money(r.amount) + '</span></div>' +
-        '<button class="cart-exp-toggle' + (r.expOpen ? ' is-open' : '') + '" type="button" onclick="Mobile.toggleCartExp(' + i + ')">' +
-          '<span class="exp-label">效期</span><b>' + (expSummary || '未设置') + '</b><i>' + (r.expOpen ? '收起' : '设置') + '</i>' +
-        '</button>' +
         (r.expOpen ? '<div class="cart-exp">' +
           '<label class="exp-field"><span>生产日期</span><input type="date" value="' + esc(r.makeDate || '') + '" onchange="Mobile.setMakeDate(' + i + ',this.value)"></label>' +
           '<label class="exp-field"><span>保质期至</span><input type="date" value="' + esc(r.expDate || '') + '" onchange="Mobile.setExpDate(' + i + ',this.value)"></label>' +
         '</div>' : '') +
       '</div>';
     }).join('') + '</div>';
+  }
+  // 折叠行点击：展开/收起该行编辑区
+  function toggleCartRow(index) {
+    const row = M.cart[index];
+    if (!row) return;
+    row.open = !row.open;
+    updateCart();
+    if (row.open) scrollToCartRow(index, false);
   }
   function unitSelect(row, index) {
     const units = row.units || [];
@@ -838,8 +937,16 @@
       const amount = card.querySelector('.cart-amount');
       const qtyInput = card.querySelector('.qty-input');
       const priceInput = card.querySelector('.price-input');
+      const qtyBadge = card.querySelector('.cart-qty-badge');
+      const priceBadge = card.querySelector('.cart-price-badge');
       if (calc) calc.textContent = row.qty + ' ' + row.unit + ' × ' + (isPriceBlank(row.price) ? '未填单价' : '￥' + money(row.price));
       if (amount) amount.textContent = '￥' + money(row.amount);
+      if (qtyBadge) qtyBadge.textContent = row.qty + row.unit;
+      if (priceBadge) {
+        priceBadge.textContent = isPriceBlank(row.price) ? '未填单价' : '￥' + money(row.price);
+        priceBadge.classList.toggle('is-empty', isPriceBlank(row.price));
+      }
+      card.classList.toggle('is-no-price', isPriceBlank(row.price));
       if (qtyInput && document.activeElement !== qtyInput) qtyInput.value = row.qty;
       if (priceInput && document.activeElement !== priceInput) priceInput.value = row.price;
     }
@@ -995,6 +1102,7 @@
         '<button class="search-add" type="button" onclick="Mobile.runSaleSearch()">搜索</button>' +
       '</div>' +
       '<div id="saleSearchResults"></div>' +
+      (M.cart.length ? '<div class="cart-tip">点一行展开，改数量 / 单价 / 效期</div>' : '') +
       '<div id="cartWrap">' + renderCart() + '</div>' +
       '<div class="bill-note-card"><label class="meta-label">单据备注</label>' +
         '<textarea id="saleRemark" rows="2" placeholder="选填">' + esc(M.saleRemark) + '</textarea></div>' +
@@ -2240,7 +2348,7 @@
     pickGoodsName, chooseSpec, addGoodsToCart, addFromGoods, deleteGoods, removeCart, setQty, stepQty, setPrice, setUnit,
     openGoodsForm, addGoodsPackRow, removeGoodsPackRow, setGoodsBaseUnit, markGoodsBaseChips, syncGoodsPrice, saveGoodsForm,
     setMakeDate, setExpDate, focusSaleSearch, runSaleSearch,
-    toggleCartExp, commitQty, commitPrice,
+    toggleCartExp, toggleCartRow, openRowSpecPicker, changeRowSpec, commitQty, commitPrice,
     clearSale, saveSale, backToOrders,
     openOrderDetail, editOrder, voidOrder,
     startPurchase, choosePurchaseSpec, pickPurchaseName, removePurchaseItem, setPurchaseQty,
