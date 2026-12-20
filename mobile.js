@@ -80,12 +80,7 @@
   function isPriceBlank(v) { return v === '' || v == null || String(v).trim() === ''; }
   function isValidPrice(v) { return !isPriceBlank(v) && Number.isFinite(Number(v)) && Number(v) >= 0; }
   function pct(v) { return (num(v)).toFixed(2) + '%'; }
-  function fmtQty(value, row) {
-    const raw = num(value);
-    const factor = num(row && row.max_factor) || 1;
-    const maxUnit = (row && row.max_unit) || '';
-    const baseUnit = (row && (row.base_unit || row.unit)) || '';
-    const unit = maxUnit || baseUnit;
+  function fmtQtyGroup(raw, factor, maxUnit, baseUnit) {
     if (factor > 1 && maxUnit) {
       const whole = Math.floor(Math.abs(raw) / factor + 1e-9);
       const rem = Math.round(Math.abs(raw) - whole * factor) / 1;
@@ -95,7 +90,20 @@
       }
       return round4(raw) + ' ' + (baseUnit || maxUnit);
     }
-    return round4(raw) + (unit ? ' ' + unit : '');
+    return round4(raw) + (maxUnit || baseUnit ? ' ' + (maxUnit || baseUnit) : '');
+  }
+  function fmtQty(value, row) {
+    const raw = num(value);
+    const groups = (row && Array.isArray(row.qty_groups)) ? row.qty_groups.filter(function (g) { return Math.abs(num(g.base)) > 1e-9; }) : [];
+    if (groups.length > 1) {
+      const g = groups[0];
+      // 历史单据规格变过时，主体按单据自己的最大包装折算，并注明还有其他规格
+      return fmtQtyGroup(raw, num(g.factor) || 1, g.unit || '', g.base_unit || '') + '（另 ' + (groups.length - 1) + ' 种规格）';
+    }
+    const factor = num(row && row.max_factor) || 1;
+    const maxUnit = (row && row.max_unit) || '';
+    const baseUnit = (row && (row.base_unit || row.unit)) || '';
+    return fmtQtyGroup(raw, factor, maxUnit, baseUnit) || round4(raw);
   }
   function statPeriodRange() {
     const todayText = today();
