@@ -425,6 +425,7 @@
     home: ['home'],
     sale: ['sale'],
     orders: ['orderList', 'detail'],
+    salesDetail: ['orderList', 'detail'],
     customers: ['customerManage'],
     goods: ['stock'],
     purchases: ['purchase'],
@@ -487,6 +488,7 @@
     if (page === 'home') renderHome(content);
     else if (page === 'sale') renderSale(content);
     else if (page === 'orders') renderOrders(content);
+    else if (page === 'salesDetail') renderSalesDetail(content);
     else if (page === 'customers') renderCustomers(content);
     else if (page === 'goods') renderGoods(content);
     else if (page === 'purchases') renderPurchases(content);
@@ -1199,7 +1201,9 @@
     const ranges = [['today', '今天'], ['week', '近7天'], ['month', '本月'], ['all', '全部']];
     content.innerHTML =
       '<div class="page-head"><div><h1>销售订单</h1><p>查单、改单、作废与对账</p></div>' +
-        '<button class="head-action" type="button" onclick="Mobile.go(\'sale\')">＋ 开单</button></div>' +
+        '<div class="head-actions">' +
+          '<button class="head-action head-action-ghost" type="button" onclick="Mobile.go(\'salesDetail\')">明细</button>' +
+          '<button class="head-action" type="button" onclick="Mobile.go(\'sale\')">＋ 开单</button></div></div>' +
       '<div class="segmented order-seg" id="orderSeg">' +
         ranges.map((r) => '<button type="button" data-range="' + r[0] + '" class="' + (M.orderRange === r[0] ? 'is-active' : '') + '">' + r[1] + '</button>').join('') +
       '</div>' +
@@ -1257,6 +1261,158 @@
       box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
     }
   }
+  /* ---------------- 销售明细（客户 + 商品 → 每一笔销售记录） ---------------- */
+  M.salesFilter = { customerNo: 0, customerName: '', goodsName: '', spec: '', timer: null, page: 1 };
+  async function renderSalesDetail(content) {
+    const f = M.salesFilter;
+    content.innerHTML =
+      pageHead('销售明细', '选客户 + 选商品，看这家买这个商品的每一笔', '') +
+      '<div class="filter-card">' +
+        '<div class="filter-row"><input id="sdCustomer" placeholder="客户（可空）" autocomplete="off" value="' + esc(f.customerName) + '">' +
+          '<button type="button" class="filter-clear" id="sdCustomerClear">×</button></div>' +
+        '<div class="suggest-list" id="sdCustomerSuggest"></div>' +
+        '<div class="filter-row"><input id="sdGoods" placeholder="商品品名（可空）" autocomplete="off" value="' + esc(f.goodsName) + '">' +
+          '<button type="button" class="filter-clear" id="sdGoodsClear">×</button></div>' +
+        '<div class="suggest-list" id="sdGoodsSuggest"></div>' +
+        '<div class="filter-row"><select id="sdSpec"><option value="">全部规格</option></select>' +
+          '<button type="button" class="btn btn-primary btn-sm" id="sdQuery">查询</button></div>' +
+      '</div>' +
+      '<div class="list-caption" id="sdCaption"></div>' +
+      '<div id="sdList"><div class="loading-inline">加载中…</div></div>';
+    const custInput = $('sdCustomer');
+    const goodsInput = $('sdGoods');
+    custInput.addEventListener('input', () => {
+      f.customerNo = 0; f.customerName = custInput.value.trim();
+      clearTimeout(f.timer);
+      f.timer = setTimeout(() => searchSalesCustomers(f.customerName), 250);
+    });
+    goodsInput.addEventListener('input', () => {
+      f.goodsName = goodsInput.value.trim(); f.spec = '';
+      clearTimeout(f.timer);
+      f.timer = setTimeout(() => searchSalesGoods(f.goodsName), 250);
+    });
+    $('sdCustomerClear').addEventListener('click', () => {
+      f.customerNo = 0; f.customerName = ''; custInput.value = ''; $('sdCustomerSuggest').innerHTML = '';
+      loadSalesItems(1);
+    });
+    $('sdGoodsClear').addEventListener('click', () => {
+      f.goodsName = ''; f.spec = ''; goodsInput.value = ''; $('sdGoodsSuggest').innerHTML = '';
+      fillSalesSpecs([]); loadSalesItems(1);
+    });
+    $('sdSpec').addEventListener('change', () => { f.spec = $('sdSpec').value || ''; loadSalesItems(1); });
+    $('sdQuery').addEventListener('click', () => loadSalesItems(1));
+    if (f.goodsName) await loadSalesSpecOptions();
+    await loadSalesItems(1);
+  }
+  async function searchSalesCustomers(kw) {
+    const box = $('sdCustomerSuggest');
+    if (!box) return;
+    if (!kw) { box.innerHTML = ''; return; }
+    try {
+      const data = await api('/customers?kw=' + encodeURIComponent(kw) + '&page_size=8');
+      const items = data.items || [];
+      box.innerHTML = items.map((c, i) => (
+        '<button type="button" class="suggest-item" data-ci="' + i + '">' +
+          '<span class="suggest-main">' + esc(c.name) + '</span>' +
+          '<span class="suggest-sub">' + esc(c.customer_no) + (c.tel ? ' · ' + esc(c.tel) : '') + '</span></button>'
+      )).join('');
+      box.querySelectorAll('[data-ci]').forEach((el) => {
+        el.addEventListener('click', () => {
+          const c = items[Number(el.dataset.ci)];
+          M.salesFilter.customerNo = Number(c.customer_no);
+          M.salesFilter.customerName = c.name;
+          $('sdCustomer').value = c.name;
+          box.innerHTML = '';
+          loadSalesItems(1);
+        });
+      });
+    } catch (e) { box.innerHTML = ''; }
+  }
+  async function searchSalesGoods(kw) {
+    const box = $('sdGoodsSuggest');
+    if (!box) return;
+    if (!kw) { box.innerHTML = ''; return; }
+    try {
+      const data = await api('/goods/names?kw=' + encodeURIComponent(kw) + '&limit=8');
+      const items = data.items || [];
+      box.innerHTML = items.map((g, i) => (
+        '<button type="button" class="suggest-item" data-gi="' + i + '">' +
+          '<span class="suggest-main">' + esc(g.name) + '</span>' +
+          '<span class="suggest-sub">' + (Number(g.spec_count) > 1 ? num(g.spec_count) + ' 个规格' : '单一规格') + '</span></button>'
+      )).join('');
+      box.querySelectorAll('[data-gi]').forEach((el) => {
+        el.addEventListener('click', async () => {
+          const g = items[Number(el.dataset.gi)];
+          M.salesFilter.goodsName = g.name;
+          M.salesFilter.spec = '';
+          $('sdGoods').value = g.name;
+          box.innerHTML = '';
+          await loadSalesSpecOptions();
+          loadSalesItems(1);
+        });
+      });
+    } catch (e) { box.innerHTML = ''; }
+  }
+  async function loadSalesSpecOptions() {
+    const f = M.salesFilter;
+    const sel = $('sdSpec');
+    if (sel) sel.innerHTML = '<option value="">全部规格</option>';
+    if (!f.goodsName) return;
+    try {
+      const data = await api('/order-items/specs?goods_name=' + encodeURIComponent(f.goodsName) +
+        (f.customerNo ? '&customer_no=' + f.customerNo : ''));
+      fillSalesSpecs(data.items || []);
+    } catch (e) { fillSalesSpecs([]); }
+  }
+  function fillSalesSpecs(specs) {
+    const sel = $('sdSpec');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">全部规格</option>' + (specs || []).map((s) => (
+      '<option value="' + esc(s.spec) + '">' + esc(s.spec || '无规格') + (s.unit ? ' · ' + esc(s.unit) : '') + '</option>'
+    )).join('');
+  }
+  async function loadSalesItems(page) {
+    const box = $('sdList');
+    if (!box) return;
+    const f = M.salesFilter;
+    f.page = Math.max(1, Number(page) || 1);
+    box.innerHTML = '<div class="loading-inline">加载中…</div>';
+    try {
+      let url = '/order-items?page=' + f.page + '&page_size=30';
+      if (f.customerNo) url += '&customer_no=' + f.customerNo;
+      else if (f.customerName) url += '&kw=' + encodeURIComponent(f.customerName);
+      if (f.goodsName) url += '&goods_name=' + encodeURIComponent(f.goodsName);
+      if (f.spec) url += '&spec=' + encodeURIComponent(f.spec);
+      const data = await api(url);
+      const items = data.items || [];
+      const cap = $('sdCaption');
+      if (cap) {
+        cap.innerHTML = '<span>' + num(data.order_count || 0) + ' 张单 · ' + num(data.total || 0) + ' 行</span>' +
+          '<b>￥' + money(data.amount_total) + '</b>';
+      }
+      box.innerHTML = items.length ? '<div class="order-list">' + items.map((it) => {
+        const voided = Number(it.is_void) === 1;
+        return '<button class="order-card" type="button" onclick="Mobile.openOrderDetail(' + Number(it.order_id) + ')">' +
+          '<div class="order-head"><span class="order-no">' + esc(it.order_no) + '</span>' +
+            '<span class="pill ' + (voided ? 'pill-red' : 'pill-green') + '">' + esc(it.bill_date) + '</span></div>' +
+          '<div class="order-customer">' + esc(it.goods_name) + (it.spec ? ' · ' + esc(it.spec) : '') + '</div>' +
+          '<div class="order-meta"><span class="order-sub">' + num(it.qty) + ' ' + esc(it.unit || '') +
+            ' × ￥' + money(it.price) + ' · ' + esc(it.customer_name) + '</span>' +
+            '<span class="order-total">￥' + money(it.amount) + ' <span class="order-chev">›</span></span></div>' +
+          ((it.make_date || it.exp_date) ? '<div class="order-sub" style="font-size:11px">生产 ' + esc(it.make_date || '-') +
+            ' · 保质至 ' + esc(it.exp_date || '-') + '</div>' : '') +
+        '</button>';
+      }).join('') + '</div>' +
+        (Number(data.total || 0) > items.length && f.page === 1
+          ? '<button class="btn btn-ghost" type="button" style="margin-top:12px" onclick="Mobile.loadSalesMore()">加载更多（共 ' + num(data.total) + ' 行）</button>'
+          : '') +
+        (f.page > 1 ? '<div class="list-caption"><span>第 ' + f.page + ' 页</span></div>' : '')
+        : '<div class="empty"><span class="empty-icon">🔎</span>没有符合条件的销售记录</div>';
+    } catch (e) {
+      box.innerHTML = '<div class="empty">' + esc(e.message) + '</div>';
+    }
+  }
+  function loadSalesMore() { loadSalesItems((M.salesFilter.page || 1) + 1); }
   async function openOrderDetail(id) {
     openSheet('订单详情', '<div class="loading-inline">加载中…</div>');
     try {
@@ -2443,6 +2599,7 @@
     setStatsCategory, setStatsIncludeReturns, setStatsSearch, setStatsMetric, setStatsTab, resetStatsFilters,
     setDonutBy, setDonutCategory,
     openCustomerAnalytics, openGoodsAnalytics, openStatLines,
+    loadSalesMore,
     closeSheet
   };
 

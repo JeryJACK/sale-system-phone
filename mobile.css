@@ -540,6 +540,33 @@ body { background: radial-gradient(circle at 50% -20%, #eaf1ff 0, var(--bg) 45%,
   color: #fff; font-size: 13px; font-weight: 800;
   box-shadow: 0 7px 16px rgba(21,88,232,.22); flex: 0 0 auto;
 }
+.head-actions { display: flex; gap: 8px; align-items: center; flex: 0 0 auto; }
+.head-action-ghost {
+  background: #fff; color: var(--ink-2); box-shadow: var(--shadow);
+  border: 1px solid rgba(22,58,128,.12);
+}
+/* 销售明细筛选卡 */
+.filter-card { background: #fff; border-radius: 18px; padding: 12px; box-shadow: var(--shadow); margin-top: 4px; }
+.filter-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.filter-row:last-child { margin-bottom: 0; }
+.filter-row input, .filter-row select {
+  flex: 1; min-width: 0; height: 44px; border: 1px solid rgba(22,58,128,.12);
+  border-radius: 12px; padding: 0 12px; font-size: 14px; background: #f8fafe; color: var(--ink);
+}
+.filter-row input:focus, .filter-row select:focus { outline: none; border-color: var(--blue); background: #fff; }
+.filter-clear {
+  width: 34px; height: 34px; border-radius: 50%; background: #f1f4fa; color: var(--muted);
+  font-size: 18px; line-height: 1; flex: 0 0 auto;
+}
+.suggest-list:empty { display: none; }
+.suggest-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%;
+  padding: 10px 12px; border-bottom: 1px solid rgba(22,58,128,.06); text-align: left;
+}
+.suggest-item:last-child { border-bottom: 0; }
+.suggest-main { font-size: 14px; font-weight: 600; color: var(--ink); }
+.suggest-sub { font-size: 11px; color: var(--muted); }
+
 
 /* 首页 */
 .hero { border-radius: 22px; padding: 18px; box-shadow: 0 14px 30px rgba(21,88,232,.22); }
