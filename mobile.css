@@ -1265,15 +1265,18 @@ body.keyboard-open .login-card { margin: 0 auto; }
 .voice-cust { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
 .voice-cust b { color: var(--text); }
 .voice-cust-tip { color: var(--muted); font-size: 12px; }
+.voice-attrs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.voice-attr { font-size: 12px; color: #2d6cdf; background: #f2f7ff; border: 1px solid #dbe7ff;
+  border-radius: 999px; padding: 1px 8px; }
+.voice-swap { margin-left: 6px; border: 1px solid var(--line); background: #fff; color: var(--muted);
+  border-radius: 999px; padding: 2px 8px; font-size: 12px; }
+.voice-cust i { font-style: normal; color: var(--muted); font-size: 12px; }
+.voice-cust-use { margin-left: 6px; border: 1px solid #cfe0ff; background: #f2f7ff; color: #2d6cdf;
+  border-radius: 999px; padding: 2px 10px; font-size: 12px; }
 .voice-text { width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
   font-size: 15px; line-height: 1.5; resize: vertical; outline: none; background: #fff; }
 .voice-actions { display: flex; gap: 10px; margin-top: 10px; }
 .voice-actions .btn { flex: 1; }
-.voice-mic { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
-.voice-mic-dot { width: 9px; height: 9px; border-radius: 50%; background: #2d6cdf; }
-.voice-mic.is-recording { background: #fff1f0; color: #d4380d; border-color: #ffccc7; }
-.voice-mic.is-recording .voice-mic-dot { background: #d4380d; animation: voicePulse 1s infinite; }
-@keyframes voicePulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(1.4); } }
 .voice-hint { font-size: 12px; color: var(--muted); margin: 8px 2px 0; }
 .voice-list { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
 .voice-item { border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; background: #fff; }
