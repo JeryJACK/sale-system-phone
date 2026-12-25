@@ -1042,12 +1042,12 @@
       '<div class="voice-wrap">' +
         '<div class="voice-cust" id="voiceCustLine">' + voiceCustHtml() + '</div>' +
         '<textarea id="voiceText" class="voice-text" rows="3" ' +
-          'placeholder="用输入法的语音键说一句，例如：黄豆50斤 糯小米3袋 福临门大豆油3桶">' + esc(v.text) + '</textarea>' +
+          'placeholder="先说客户再说商品，例如：杜芳，小米一袋 黄豆50斤">' + esc(v.text) + '</textarea>' +
         '<div class="voice-actions">' +
           '<button class="btn btn-primary" type="button" onclick="Mobile.voiceParse()">识别并生成</button>' +
         '</div>' +
-        '<div class="voice-hint" id="voiceHint">输完文字点“识别并生成”，先出草稿，确认无误再入单</div>' +
-        '<div class="voice-build">识别引擎 20261225f</div>' +
+        '<div class="voice-hint" id="voiceHint">先说“客户 + 名字”，接着说商品；规格不确定会让你选</div>' +
+        '<div class="voice-build">识别引擎 20261225g</div>' +
         '<div id="voiceResult">' + voiceResultHtml() + '</div>' +
       '</div>';
   }
@@ -1079,10 +1079,17 @@
     M.customer = { id: v.voiceCust.id, customer_no: v.voiceCust.customer_no, name: v.voiceCust.name,
                    addr: v.voiceCust.addr, tel: v.voiceCust.tel };
     refreshVoiceCust();
+    refreshSaleCustomer();
   }
   function refreshVoiceCust() {
     const line = $('voiceCustLine');
     if (line) line.innerHTML = voiceCustHtml();
+  }
+  // 话里认到客户后，开单页顶部那块客户也要立刻跟着变，不能还写着“散客”
+  function refreshSaleCustomer() {
+    if (M.page !== 'sale' || M.editingOrderId) return;
+    const content = $('pageContent');
+    if (content) renderSale(content);
   }
   function voiceResultHtml() {
     const v = voiceState();
@@ -1279,10 +1286,21 @@
       if (v.custUnmatched) {
         toast('“' + v.custUnmatched + '”没在客户档案里，请先选客户', 'err');
       }
+      if (data.customer_from_text) refreshSaleCustomer();
       refreshVoiceCust();
       if (!v.items.length) {
-        if (hint) hint.textContent = '没听出商品，换个说法再试';
-        toast('没有识别到商品', 'err');
+        if (data.customer_from_text && data.customer) {
+          if (hint) hint.textContent = '客户已填入：' + data.customer.name + '，接着说商品，例如“小米一袋”';
+          // 客户单独说完就清空输入框，下一句只说商品，避免两句粘成一句
+          v.text = '';
+          if (input) input.value = '';
+          toast('客户已填入：' + data.customer.name, 'ok');
+        } else if (hint) {
+          hint.textContent = '没听出商品，换个说法再试';
+          toast('没有识别到商品', 'err');
+        } else {
+          toast('没有识别到商品', 'err');
+        }
         return;
       }
       if (hint) hint.textContent = '共 ' + v.items.length + ' 条，确认后点“加入单据”';
