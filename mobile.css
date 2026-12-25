@@ -1255,3 +1255,45 @@ body.keyboard-open .login-card { margin: 0 auto; }
 .cart-list--purchase .cart-exp { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; padding-top: 0; }
 .cart-list--purchase .cart-exp .exp-field span { font-size: 9px; }
 .cart-list--purchase .cart-exp .exp-field input { height: 30px; font-size: 12px; }
+
+/* ---------------- 语音开单 ---------------- */
+.search-box .search-mic { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 50%; border: 0;
+  background: #eef4ff; display: flex; align-items: center; justify-content: center; padding: 0; }
+.search-box .search-mic svg { width: 18px; height: 18px; stroke: #2d6cdf; stroke-width: 1.8;
+  fill: none; stroke-linecap: round; }
+.voice-wrap { padding: 2px 2px 10px; }
+.voice-cust { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+.voice-cust b { color: var(--text); }
+.voice-cust-tip { color: var(--muted); font-size: 12px; }
+.voice-text { width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+  font-size: 15px; line-height: 1.5; resize: vertical; outline: none; background: #fff; }
+.voice-actions { display: flex; gap: 10px; margin-top: 10px; }
+.voice-actions .btn { flex: 1; }
+.voice-mic { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.voice-mic-dot { width: 9px; height: 9px; border-radius: 50%; background: #2d6cdf; }
+.voice-mic.is-recording { background: #fff1f0; color: #d4380d; border-color: #ffccc7; }
+.voice-mic.is-recording .voice-mic-dot { background: #d4380d; animation: voicePulse 1s infinite; }
+@keyframes voicePulse { 0%,100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(1.4); } }
+.voice-hint { font-size: 12px; color: var(--muted); margin: 8px 2px 0; }
+.voice-list { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.voice-item { border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; background: #fff; }
+.voice-item.is-warn { border-color: #ffe1b3; background: #fffdf6; }
+.voice-item.is-bad { border-color: #ffd6d4; background: #fff8f7; }
+.voice-item-main { display: flex; flex-direction: column; gap: 2px; }
+.voice-item-name { font-size: 15px; font-weight: 600; }
+.voice-spec { font-style: normal; font-size: 12px; color: var(--muted); background: #f2f4f7;
+  border-radius: 6px; padding: 1px 6px; margin-left: 4px; }
+.voice-item-sub { font-size: 12px; color: var(--muted); }
+.voice-item-edit { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.voice-qty, .voice-price { width: 74px; height: 36px; border: 1px solid var(--line); border-radius: 10px;
+  padding: 0 8px; font-size: 14px; text-align: center; }
+.voice-unit { height: 36px; border: 1px solid var(--line); border-radius: 10px; padding: 0 6px; font-size: 14px; background: #fff; }
+.voice-amount { margin-left: auto; font-size: 14px; font-weight: 600; color: #d4380d; }
+.voice-choice { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.voice-choice-btn { border: 1px solid #d6e4ff; background: #f5f9ff; color: #1d39c4; border-radius: 999px;
+  padding: 6px 12px; font-size: 13px; display: inline-flex; gap: 8px; align-items: center; }
+.voice-choice-btn b { font-weight: 600; }
+.voice-total { text-align: right; margin-top: 12px; font-size: 14px; color: var(--muted); }
+.voice-total b { color: #d4380d; font-size: 18px; margin-left: 6px; }
+.voice-confirm { width: 100%; margin-top: 10px; }
+.voice-cancel { width: 100%; margin-top: 8px; }

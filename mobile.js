@@ -581,6 +581,9 @@
       '<div class="search-box sale-search-box">' +
         '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>' +
         '<input id="saleSearch" placeholder="品名 / 编码 / 规格，选中即添加" autocomplete="off" enterkeyhint="search">' +
+        '<button class="search-mic" type="button" onclick="Mobile.openVoiceSheet()" aria-label="语音开单">' +
+          '<svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/></svg>' +
+        '</button>' +
         '<button class="search-add" type="button" onclick="Mobile.runSaleSearch()">搜索</button>' +
       '</div>' +
       '<div id="saleSearchResults"></div>' +
@@ -1004,6 +1007,356 @@
   function removeCart(index) {
     M.cart.splice(index, 1);
     updateCart();
+  }
+
+  /* ---------------- 语音开单 ----------------
+     录音 → 服务器 sherpa-onnx 离线识别（失败退回浏览器 Web Speech）
+     → 文本交后端 /voice/parse 解析 → 这里只做“确认卡”，绝不自动保存。 */
+  const VOICE_STATUS_TEXT = {
+    ok: '已匹配',
+    spec: '规格待选',
+    ambiguous: '品名待选',
+    candidate: '候选',
+    unit: '单位待确认',
+    unmatched: '未识别'
+  };
+  function voiceState() {
+    if (!M.voice) M.voice = { text: '', items: [], rec: null, chunks: [], busy: false, picked: {} };
+    return M.voice;
+  }
+  function openVoiceSheet() {
+    const v = voiceState();
+    v.items = [];
+    v.picked = {};
+    openSheet('语音开单', voiceSheetHtml());
+  }
+  function voiceSheetHtml() {
+    const v = voiceState();
+    const cust = M.customer ? (M.customer.name + (M.customer.customer_no ? ' #' + M.customer.customer_no : '')) : '散客';
+    return '' +
+      '<div class="voice-wrap">' +
+        '<div class="voice-cust">开单客户：<b>' + esc(cust) + '</b>' +
+          (M.customer ? '' : '<span class="voice-cust-tip">（可回开单页先选客户）</span>') + '</div>' +
+        '<textarea id="voiceText" class="voice-text" rows="3" placeholder="说一句话，例如：黄豆50斤 糯小米3袋 福临门大豆油3桶">' + esc(v.text) + '</textarea>' +
+        '<div class="voice-actions">' +
+          '<button class="btn btn-ghost voice-mic" id="voiceMicBtn" type="button" onclick="Mobile.voiceToggle()">' +
+            '<span class="voice-mic-dot"></span>按下说话</button>' +
+          '<button class="btn btn-primary" type="button" onclick="Mobile.voiceParse()">识别并生成</button>' +
+        '</div>' +
+        '<div class="voice-hint" id="voiceHint">识别后先出草稿，确认无误再入单</div>' +
+        '<div id="voiceResult">' + voiceResultHtml() + '</div>' +
+      '</div>';
+  }
+  function voiceResultHtml() {
+    const v = voiceState();
+    if (!v.items.length) return '';
+    const rows = v.items.map((it, i) => voiceItemHtml(it, i)).join('');
+    const total = v.items.reduce((s, it) => {
+      if (it.status === 'candidate' || it.status === 'unmatched') return s;
+      return s + num(it.qty) * num(it.price);
+    }, 0);
+    return '<div class="voice-list">' + rows + '</div>' +
+      '<div class="voice-total">合计 <b>￥' + money(total) + '</b></div>' +
+      '<button class="btn btn-primary voice-confirm" type="button" onclick="Mobile.voiceConfirm()">加入单据</button>' +
+      '<button class="btn btn-ghost voice-cancel" type="button" onclick="Mobile.closeSheet()">取消</button>';
+  }
+  function voiceItemHtml(it, i) {
+    const v = voiceState();
+    if (it.status === 'unmatched') {
+      return '<div class="voice-item is-bad">' +
+        '<div class="voice-item-main"><div class="voice-item-name">“' + esc(it.raw || '') + '”没认出来</div>' +
+        '<div class="voice-item-sub">换个说法，或先在商品资料里补这个名字</div></div></div>';
+    }
+    if (it.status === 'spec' || it.status === 'ambiguous' || it.status === 'candidate') {
+      const picked = v.picked[i];
+      if (picked) {
+        return voiceItemHtml(Object.assign({}, picked, { status: 'ok', need_confirm: false }), i);
+      }
+      return '<div class="voice-item is-warn">' +
+        '<div class="voice-item-main"><div class="voice-item-name">“' + esc(it.raw || '') + '”要选规格</div>' +
+        '<div class="voice-item-sub">数量 ' + num(it.qty) + ' ' + esc(it.unit || '') + '</div></div>' +
+        '<div class="voice-choice">' + v.items.filter((x, j) => {
+          const group = ['spec', 'ambiguous', 'candidate'];
+          return group.includes(x.status) && String(x.raw || '') === String(it.raw || '');
+        }).map((x) => {
+          const idx = v.items.indexOf(x);
+          return '<button class="voice-choice-btn" type="button" onclick="Mobile.voicePick(' + idx + ')">' +
+            '<span>' + esc(x.name) + (x.spec ? ' · ' + esc(x.spec) : '') + '</span>' +
+            '<b>￥' + money(x.price) + '</b></button>';
+        }).join('') + '</div></div>';
+    }
+    const unitOpts = (it.units || []).map((u) => (
+      '<option value="' + escapeAttr(u.unit) + '"' + (u.unit === it.unit ? ' selected' : '') + '>' + esc(u.unit) + '</option>'
+    )).join('');
+    const qtyAttr = 'onchange="Mobile.voiceSet(' + i + ',\'qty\',this.value)"';
+    const unitAttr = 'onchange="Mobile.voiceSet(' + i + ',\'unit\',this.value)"';
+    const priceAttr = 'onchange="Mobile.voiceSet(' + i + ',\'price\',this.value)"';
+    return '<div class="voice-item">' +
+      '<div class="voice-item-main">' +
+        '<div class="voice-item-name">' + esc(it.name) + (it.spec ? ' <i class="voice-spec">' + esc(it.spec) + '</i>' : '') + '</div>' +
+        '<div class="voice-item-sub">' + esc(it.raw || '') + (it.note ? ' · ' + esc(it.note) : '') + '</div>' +
+      '</div>' +
+      '<div class="voice-item-edit">' +
+        '<input class="voice-qty" type="number" inputmode="decimal" step="0.0001" value="' + num(it.qty) + '" ' + qtyAttr + '>' +
+        '<select class="voice-unit" ' + unitAttr + '>' + (unitOpts || '<option>' + esc(it.unit || '') + '</option>') + '</select>' +
+        '<input class="voice-price" type="number" inputmode="decimal" step="0.01" value="' + (isPriceBlank(it.price) ? '' : it.price) + '" ' + priceAttr + '>' +
+        '<span class="voice-amount">￥' + money(num(it.qty) * num(it.price)) + '</span>' +
+      '</div></div>';
+  }
+  function voicePick(index) {
+    const v = voiceState();
+    const it = v.items[index];
+    if (!it) return;
+    const key = String(it.raw || '');
+    v.items = v.items.filter((x, j) => !(['spec', 'ambiguous', 'candidate'].includes(x.status) && String(x.raw || '') === key && j !== index));
+    const kept = v.items.indexOf(it);
+    v.items[kept] = Object.assign({}, it, { status: 'ok', need_confirm: false });
+    // 记住这个说法，下次直接命中
+    api('/voice/alias', { method: 'POST', body: { goods_id: it.goods_id, alias: key } }).catch(() => {});
+    const box = $('voiceResult');
+    if (box) box.innerHTML = voiceResultHtml();
+  }
+  function voiceSet(index, field, value) {
+    const v = voiceState();
+    const it = v.items[index];
+    if (!it) return;
+    if (field === 'qty') it.qty = Math.max(0, round4(value));
+    if (field === 'price') it.price = isPriceBlank(value) ? '' : Math.max(0, round4(value));
+    if (field === 'unit') {
+      it.unit = value;
+      const u = (it.units || []).find((x) => x.unit === value);
+      it.factor = Number((u && u.factor) || 1);
+      it.price = priceForGoods({
+        goods_id: it.goods_id, code: it.code, name: it.name, spec: it.spec,
+        base_unit: it.base_unit, units: it.units, default_sale_unit: value
+      }, value);
+      it.base_qty = round4(num(it.qty) * it.factor);
+    }
+    const box = $('voiceResult');
+    if (box) box.innerHTML = voiceResultHtml();
+  }
+  async function voiceParse() {
+    const v = voiceState();
+    const input = $('voiceText');
+    v.text = (input ? input.value : v.text || '').trim();
+    if (!v.text) return toast('先说一句，或输入商品名', 'err');
+    const hint = $('voiceHint');
+    if (hint) hint.textContent = '解析中…';
+    try {
+      const data = await api('/voice/parse', {
+        method: 'POST',
+        body: {
+          text: v.text,
+          customer_no: M.customer ? Number(M.customer.customer_no || 0) : 0,
+          customer_name: M.customer ? (M.customer.name || '') : '',
+          customer_id: M.customer ? (M.customer.id || '') : ''
+        }
+      });
+      if (!M.customer && data.customer) {
+        M.customer = {
+          id: data.customer.id, customer_no: data.customer.customer_no,
+          name: data.customer.name, addr: data.customer.addr, tel: data.customer.tel
+        };
+      }
+      v.items = (data.items || []).filter((it) => it.status !== 'unmatched' || it.suggest);
+      v.picked = {};
+      if (!v.items.length) {
+        if (hint) hint.textContent = '没听出商品，换个说法再试';
+        toast('没有识别到商品', 'err');
+        return;
+      }
+      if (hint) hint.textContent = '共 ' + v.items.length + ' 条，确认后点“加入单据”';
+      const box = $('voiceResult');
+      if (box) box.innerHTML = voiceResultHtml();
+    } catch (e) {
+      if (hint) hint.textContent = e.message;
+      toast(e.message, 'err');
+    }
+  }
+  function voiceConfirm() {
+    const v = voiceState();
+    const rows = v.items.filter((it) => ['ok', 'unit'].includes(it.status) && it.goods_id);
+    if (!rows.length) return toast('没有可加入的条目', 'err');
+    rows.forEach((it) => {
+      const price = isPriceBlank(it.price) ? '' : num(it.price);
+      const existing = M.cart.find((r) => Number(r.goods_id) === Number(it.goods_id) && r.unit === it.unit);
+      if (existing) {
+        existing.qty = round4(num(existing.qty) + num(it.qty));
+        existing.amount = round4(num(existing.qty) * num(existing.price));
+        return;
+      }
+      M.cart.push({
+        goods_id: Number(it.goods_id),
+        code: it.code || '',
+        name: it.name || '',
+        spec: it.spec || '',
+        baseUnit: it.base_unit || it.unit || '',
+        units: clone(it.units || []),
+        unit: it.unit,
+        factor: Number(it.factor || 1),
+        qty: num(it.qty),
+        price: price,
+        amount: round4(num(it.qty) * price),
+        shelfLifeDays: Number(it.shelf_life_days || 0),
+        makeDate: '',
+        expDate: '',
+        expireManual: false,
+        open: false
+      });
+    });
+    closeSheet();
+    if (M.page === 'sale') {
+      updateCart();
+    } else {
+      go('sale');
+    }
+    toast('已加入 ' + rows.length + ' 条，核对数量单价后保存', 'ok');
+  }
+  /* --- 录音：优先服务器离线识别，失败退回浏览器识别 --- */
+  function voiceToggle() {
+    const v = voiceState();
+    if (v.busy) return;
+    if (v.rec) { voiceStopRec(); return; }
+    voiceStartRec();
+  }
+  async function voiceStartRec() {
+    const v = voiceState();
+    const hint = $('voiceHint');
+    const btn = $('voiceMicBtn');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      return voiceBrowserSpeech(hint);
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mime = (window.MediaRecorder && MediaRecorder.isTypeSupported('audio/webm;codecs=opus'))
+        ? 'audio/webm;codecs=opus' : '';
+      const rec = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+      v.chunks = [];
+      v.rec = rec;
+      if (btn) btn.classList.add('is-recording');
+      if (hint) hint.textContent = '正在听…再点一下结束';
+      rec.ondataavailable = (e) => { if (e.data && e.data.size) v.chunks.push(e.data); };
+      rec.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(v.chunks, { type: rec.mimeType || 'audio/webm' });
+        v.rec = null;
+        if (btn) btn.classList.remove('is-recording');
+        voiceUpload(blob);
+      };      rec.start();
+    } catch (e) {
+      if (hint) hint.textContent = '拿不到麦克风权限，改用浏览器识别';
+      voiceBrowserSpeech(hint);
+    }
+  }
+  function voiceStopRec() {
+    const v = voiceState();
+    if (v.rec && v.rec.state !== 'inactive') v.rec.stop();
+  }
+  async function voiceUpload(blob) {
+    const v = voiceState();
+    const hint = $('voiceHint');
+    v.busy = true;
+    try {
+      if (hint) hint.textContent = '转码中…';
+      const wav = await toWav16k(blob);
+      if (hint) hint.textContent = '上传识别中…';
+      const base = getBase();
+      const form = new FormData();
+      form.append('file', wav, 'voice.wav');
+      const resp = await fetch(base + '/voice/transcribe', {
+        method: 'POST',
+        headers: M.token ? { Authorization: 'Bearer ' + M.token } : {},
+        body: form
+      });
+      const json = await resp.json().catch(() => null);
+      if (!resp.ok || !json || json.ok !== true) {
+        throw new Error((json && json.error) || '服务器识别不可用');
+      }
+      const text = (json.data && json.data.text) || '';
+      if (!text) throw new Error('没听清，再说一次');
+      v.text = text;
+      const input = $('voiceText');
+      if (input) input.value = text;
+      if (hint) hint.textContent = '识别完成，点“识别并生成”';
+      voiceParse();
+    } catch (e) {
+      if (hint) hint.textContent = e.message + '，改用浏览器识别';
+      voiceBrowserSpeech(hint);
+    } finally {
+      v.busy = false;
+    }
+  }
+  // 浏览器自己把录音转成 16k 单声道 WAV：服务器就不需要 ffmpeg 了
+  async function toWav16k(blob) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return blob;
+    const buf = await blob.arrayBuffer();
+    const ctx = new Ctx();
+    let audio;
+    try {
+      audio = await new Promise((resolve, reject) => {
+        const p = ctx.decodeAudioData(buf.slice(0), resolve, reject);
+        if (p && p.then) p.then(resolve, reject);
+      });
+    } finally {
+      try { ctx.close(); } catch (e) {}
+    }
+    const rate = 16000;
+    const frames = Math.max(1, Math.ceil(audio.duration * rate));
+    const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const off = new Offline(1, frames, rate);
+    const src = off.createBufferSource();
+    src.buffer = audio;
+    src.connect(off.destination);
+    src.start(0);
+    const rendered = await off.startRendering();
+    const pcm = rendered.getChannelData(0);
+    const view = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+    const writeStr = (offset, str) => {
+      for (let i = 0; i < str.length; i += 1) view.setUint8(offset + i, str.charCodeAt(i));
+    };
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + pcm.length * 2, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, rate, true);
+    view.setUint32(28, rate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, 'data');
+    view.setUint32(40, pcm.length * 2, true);
+    let offset = 44;
+    for (let i = 0; i < pcm.length; i += 1) {
+      const s = Math.max(-1, Math.min(1, pcm[i]));
+      view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      offset += 2;
+    }
+    return new Blob([view], { type: 'audio/wav' });
+  }
+  function voiceBrowserSpeech(hint) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      if (hint) hint.textContent = '这台手机不支持录音识别，请直接用键盘输入';
+      return;
+    }
+    const recog = new SR();
+    recog.lang = 'zh-CN';
+    recog.interimResults = false;
+    recog.maxAlternatives = 1;
+    if (hint) hint.textContent = '浏览器识别中，请说话…';
+    recog.onresult = (ev) => {
+      const text = (ev.results && ev.results[0] && ev.results[0][0] && ev.results[0][0].transcript) || '';
+      const v = voiceState();
+      v.text = text;
+      const input = $('voiceText');
+      if (input) input.value = text;
+      if (text) voiceParse();
+    };
+    recog.onerror = () => { if (hint) hint.textContent = '浏览器识别失败，请用键盘输入'; };
+    try { recog.start(); } catch (e) { if (hint) hint.textContent = '识别启动失败，请用键盘输入'; }
   }
   function clearSale() {
     if (!confirm('清空当前单据？')) return;
@@ -2588,6 +2941,7 @@
     pickGoodsName, chooseSpec, addGoodsToCart, addFromGoods, deleteGoods, removeCart, setQty, stepQty, setPrice, setUnit,
     openGoodsForm, addGoodsPackRow, removeGoodsPackRow, setGoodsBaseUnit, markGoodsBaseChips, syncGoodsPrice, saveGoodsForm,
     setMakeDate, setExpDate, focusSaleSearch, runSaleSearch,
+    openVoiceSheet, voiceToggle, voiceParse, voiceSet, voicePick, voiceConfirm, closeSheet,
     toggleCartExp, toggleCartRow, openRowSpecPicker, changeRowSpec, commitQty, commitPrice,
     clearSale, saveSale, backToOrders,
     openOrderDetail, editOrder, voidOrder,
