@@ -1047,7 +1047,7 @@
           '<button class="btn btn-primary" type="button" onclick="Mobile.voiceParse()">识别并生成</button>' +
         '</div>' +
         '<div class="voice-hint" id="voiceHint">先说“客户 + 名字”，接着说商品；规格不确定会让你选</div>' +
-        '<div class="voice-build">识别引擎 20261225g</div>' +
+        '<div class="voice-build">识别引擎 20261225h</div>' +
         '<div id="voiceResult">' + voiceResultHtml() + '</div>' +
       '</div>';
   }
@@ -1342,6 +1342,16 @@
         open: false
       });
     });
+    // 加进单据后把这一句清干净，下次打开面板是新的一张白纸
+    v.text = '';
+    v.items = [];
+    v.picked = {};
+    v.swap = {};
+    v.voiceCust = null;
+    v.custSource = null;
+    v.custUnmatched = '';
+    const box = $('voiceText');
+    if (box) box.value = '';
     closeSheet();
     if (M.page === 'sale') {
       updateCart();
