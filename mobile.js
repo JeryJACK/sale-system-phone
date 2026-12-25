@@ -1029,6 +1029,11 @@
     v.items = [];
     v.picked = {};
     v.swap = {};
+    v.custSwitch = null;
+    // 打开面板先清掉上一次解析的客户，别把上一句的客户“残留”在界面上
+    v.voiceCust = null;
+    v.custSource = null;
+    v.custUnmatched = '';
     openSheet('语音开单', voiceSheetHtml());
   }
   function voiceSheetHtml() {
@@ -1042,6 +1047,7 @@
           '<button class="btn btn-primary" type="button" onclick="Mobile.voiceParse()">识别并生成</button>' +
         '</div>' +
         '<div class="voice-hint" id="voiceHint">输完文字点“识别并生成”，先出草稿，确认无误再入单</div>' +
+        '<div class="voice-build">识别引擎 20261225f</div>' +
         '<div id="voiceResult">' + voiceResultHtml() + '</div>' +
       '</div>';
   }
@@ -1051,11 +1057,19 @@
       ? esc(M.customer.name) + (M.customer.customer_no ? ' <i>#' + esc(M.customer.customer_no) + '</i>' : '')
       : '散客';
     let tail = '';
-    if (v.voiceCust && (!M.customer || String(M.customer.id || '') !== String(v.voiceCust.id || ''))) {
+    if (v.custUnmatched) {
+      tail = '<span class="voice-cust-tip is-warn">“' + esc(v.custUnmatched) + '”不在客户档案，按散客开</span>';
+    } else if (v.voiceCust && (!M.customer || String(M.customer.id || '') !== String(v.voiceCust.id || ''))) {
       tail = '<button class="voice-cust-use" type="button" onclick="Mobile.voiceUseCust()">' +
         '用语音里的：' + esc(v.voiceCust.name) + '</button>';
-    } else if (!M.customer) {
-      tail = '<span class="voice-cust-tip">（可回开单页先选客户）</span>';
+    } else if (v.custSource === 'selected') {
+      tail = '<span class="voice-cust-tip">（这句没说客户，沿用这张单的客户）</span>';
+    } else if (v.custSource === 'text') {
+      tail = '<span class="voice-cust-tip">（按你话里的客户名切换）</span>';
+    } else if (M.customer) {
+      tail = '<span class="voice-cust-tip">（说别的客户名会自动切换）</span>';
+    } else {
+      tail = '<span class="voice-cust-tip">（文字里点客户名也能认）</span>';
     }
     return '开单客户：<b>' + cust + '</b>' + tail;
   }
@@ -1078,8 +1092,7 @@
       if (it.status === 'candidate' || it.status === 'unmatched') return s;
       return s + num(it.qty) * num(it.price);
     }, 0);
-    return '<div class="voice-list">' + rows + '</div>' +
-      '<div class="voice-total">合计 <b>￥' + money(total) + '</b></div>' +
+    return '<div class="voice-list">' + rows + '</div>' +      '<div class="voice-total">合计 <b>￥' + money(total) + '</b></div>' +
       '<button class="btn btn-primary voice-confirm" type="button" onclick="Mobile.voiceConfirm()">加入单据</button>' +
       '<button class="btn btn-ghost voice-cancel" type="button" onclick="Mobile.closeSheet()">取消</button>';
   }
@@ -1251,12 +1264,20 @@
       v.picked = {};
       v.swap = {};
       v.voiceCust = data.customer || null;
-      // 页面上还是散客时，直接采用语音里认出来的客户（只能来自已有客户档案）
-      if (!M.customer && data.customer) {
+      v.custSource = data.customer_source || (data.customer_from_text ? 'text'
+        : (data.customer ? 'selected' : 'none'));
+      v.custUnmatched = data.customer_unmatched || '';
+      // 话里点了名就以话为准，直接切过去，不拿上一个客户兜底
+      if (data.customer && (data.customer_from_text || !M.customer)) {
+        const changed = !M.customer || String(M.customer.id || '') !== String(data.customer.id || '');
         M.customer = {
           id: data.customer.id, customer_no: data.customer.customer_no,
           name: data.customer.name, addr: data.customer.addr, tel: data.customer.tel
         };
+        if (changed && data.customer_from_text) toast('客户：' + data.customer.name, 'ok');
+      }
+      if (v.custUnmatched) {
+        toast('“' + v.custUnmatched + '”没在客户档案里，请先选客户', 'err');
       }
       refreshVoiceCust();
       if (!v.items.length) {

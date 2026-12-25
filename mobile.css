@@ -1265,6 +1265,8 @@ body.keyboard-open .login-card { margin: 0 auto; }
 .voice-cust { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
 .voice-cust b { color: var(--text); }
 .voice-cust-tip { color: var(--muted); font-size: 12px; }
+.voice-cust-tip.is-warn { color: #d94b3d; font-weight: 600; }
+.voice-build { font-size: 11px; color: #b6bcc8; margin: 2px 0 8px; text-align: right; }
 .voice-attrs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .voice-attr { font-size: 12px; color: #2d6cdf; background: #f2f7ff; border: 1px solid #dbe7ff;
   border-radius: 999px; padding: 1px 8px; }
